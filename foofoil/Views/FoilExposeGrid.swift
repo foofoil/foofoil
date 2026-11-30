@@ -54,6 +54,7 @@ enum FoilExposeGridPageSelection {
 /// 原生总览滚动区：卡片、排版和滚动均由 AppKit 承担。
 final class FoilExposeGrid: NSScrollView {
     private let coordinator: Coordinator
+    private var historyShortcutsCancellable: AnyCancellable?
     var historyFilters: NSScrollView? {
         didSet { coordinator.historyFilters = historyFilters }
     }
@@ -80,6 +81,9 @@ final class FoilExposeGrid: NSScrollView {
         documentView = collection
         coordinator.collection = collection
         coordinator.scroll = self
+        historyShortcutsCancellable = HistoryGlobalShortcuts.shared.$bindings.dropFirst().sink { [weak self] _ in
+            self?.coordinator.refreshShortcuts()
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -102,12 +106,14 @@ final class FoilExposeGrid: NSScrollView {
             var subtitle = ""
             var symbol = "doc"
             var action: (() -> Void)?
+            var globalShortcut: KeyboardShortcut?
             var key: String {
                 // 更新只随模型变化执行；滚动不会重新生成或比较这些数据。
                 [foil?.id.uuidString ?? "", title, subtitle, symbol, foil?.thumbnailPath ?? "",
                  foil?.bodyPreview ?? "", String(foil?.historyIsPinned ?? false), String(foil?.isClipboardContent ?? false), String(foil?.clipboardEntry?.isCurrentClipboard ?? false), foil?.clipboardEntry?.sourceBundleIdentifier ?? "",
                  String(foil?.controller?.appState.isIncognito ?? false), String(foil?.hasHistoryRecord ?? false),
-                 String(foil?.canRenameTitle ?? false), String(foil?.isHistoryEntry ?? false), String(index ?? -1)].joined(separator: "\u{1F}")
+                 String(foil?.canRenameTitle ?? false), String(foil?.isHistoryEntry ?? false), String(index ?? -1),
+                 globalShortcut?.displayString ?? ""].joined(separator: "\u{1F}")
             }
         }
         struct Section {
@@ -138,6 +144,8 @@ final class FoilExposeGrid: NSScrollView {
 
         init(model: FoilExposeModel) { self.model = model }
 
+        func refreshShortcuts() { update(model: model) }
+
         func update(model: FoilExposeModel) {
             self.model = model
             guard let collection, let scroll else { return }
@@ -149,7 +157,8 @@ final class FoilExposeGrid: NSScrollView {
                     let item = items[index]
                     return Entry(foil: item, index: index, title: item.title,
                                  subtitle: item.terminalConfiguration?.historySubtitle ?? item.musicItem?.searchSubtitle ?? "", symbol: item.symbolName,
-                                 action: { model.activateItem(item) })
+                                 action: { model.activateItem(item) },
+                                 globalShortcut: item.hasHistoryRecord ? HistoryGlobalShortcuts.shared.shortcuts[item.id] : nil)
                 }
             }
             var next: [Section] = []
@@ -334,6 +343,7 @@ final class FoilExposeGrid: NSScrollView {
             let entry = section.entries[indexPath.item]
             item.card.configure(foil: entry.foil, title: entry.title, subtitle: entry.subtitle, symbol: entry.symbol,
                                 compact: section.compact, terminalStyle: section.terminalLayout, shortcut: entry.foil == nil ? nil : entry.index.flatMap { FoilExposeShortcut.key(forIndex: $0) },
+                                globalShortcut: entry.globalShortcut,
                                 highlighted: entry.index == model.selectedIndex, action: entry.action, model: model)
             return item
         }
@@ -690,8 +700,10 @@ private final class ExposeNativeCard: NSView {
         hovered = false
     }
 
+    private var globalShortcut: KeyboardShortcut?
+
     func configure(foil: FoilExposeItem?, title: String, subtitle: String, symbol: String,
-                   compact: Bool, terminalStyle: Bool = false, shortcut: String?, highlighted: Bool, action: (() -> Void)?, model: FoilExposeModel) {
+                   compact: Bool, terminalStyle: Bool = false, shortcut: String?, globalShortcut: KeyboardShortcut? = nil, highlighted: Bool, action: (() -> Void)?, model: FoilExposeModel) {
         reset()
         self.foil = foil; self.model = model; self.action = action; self.compact = compact; self.terminalStyle = terminalStyle
         self.highlighted = highlighted
@@ -746,8 +758,12 @@ private final class ExposeNativeCard: NSView {
         }
         pinned.isHidden = (compact && !terminalStyle) || foil?.historyIsPinned != true
         incognito.isHidden = compact || foil?.controller?.appState.isIncognito != true
-        badge.stringValue = shortcut.map { "⌃" + $0 } ?? ""
-        badge.isHidden = shortcut == nil
+        self.globalShortcut = globalShortcut
+        badge.stringValue = globalShortcut?.displayString ?? shortcut.map { "⌃" + $0 } ?? ""
+        badge.isHidden = badge.stringValue.isEmpty
+        badge.toolTip = globalShortcut.map {
+            String(format: NSLocalizedString("History Global Shortcut Format", comment: ""), $0.displayString)
+        }
         let annotation = foil?.historyIsPinned == true ? NSLocalizedString("Favorited History", comment: "") + " " : ""
         setAccessibilityLabel([badge.stringValue, annotation + title, foil?.terminalConfiguration?.ssh != nil ? NSLocalizedString("Terminal SSH", comment: "") : "", subtitle].filter { !$0.isEmpty }.joined(separator: " "))
         setAccessibilityRole(action == nil ? .staticText : .button)
@@ -857,12 +873,22 @@ private final class ExposeNativeCard: NSView {
             icon.frame = NSRect(x: 18, y: (bounds.height - 30) / 2, width: 30, height: 30)
             let titleX: CGFloat = typeIcon.isHidden ? 64 : 86
             typeIcon.frame = NSRect(x: 64, y: 17, width: 16, height: 16)
+            let shortcutInset = globalShortcut == nil ? badgeWidth + 24 : 12
             titleLabel.frame = NSRect(x: titleX, y: subtitleLabel.isHidden ? 28 : 12,
-                                      width: max(0, bounds.width - titleX - badgeWidth - 24), height: 25)
+                                      width: max(0, bounds.width - titleX - shortcutInset), height: 25)
             let pinnedInset: CGFloat = pinned.isHidden ? 0 : 24
             subtitleLabel.frame = NSRect(x: 64, y: 45, width: max(0, bounds.width - 84 - pinnedInset), height: 19)
             pinned.frame = NSRect(x: bounds.width - 27, y: 46, width: 16, height: 16)
             badge.frame.origin.y = 16
+            if globalShortcut != nil {
+                badge.frame.origin = NSPoint(x: 7, y: 7)
+                imageLayer.frame.origin.y = 29
+                icon.frame.origin.y = 38
+                typeIcon.frame.origin.y = 36
+                titleLabel.frame.origin.y = subtitleLabel.isHidden ? 39 : 30
+                subtitleLabel.frame.origin.y = 55
+                pinned.frame.origin.y = 55
+            }
         }
         CATransaction.commit()
         updateEmphasisTransform(animated: false)
@@ -932,6 +958,11 @@ private final class ExposeNativeCard: NSView {
         }
         let favorite = KeyboardShortcutStore.shared.shortcut(forID: "history.toggleFavorite")
         if foil.hasHistoryRecord {
+            add(globalShortcut == nil ? "Set History Global Shortcut" : "Change History Global Shortcut",
+                #selector(editGlobalShortcut), symbol: "keyboard")
+            if globalShortcut != nil {
+                add("Remove History Global Shortcut", #selector(removeGlobalShortcut), symbol: "keyboard.badge.minus")
+            }
             add(foil.historyIsPinned ? "Unfavorite History" : "Favorite History", #selector(toggleFavorite), symbol: foil.historyIsPinned ? "bookmark.slash" : "bookmark",
                 key: favorite?.keyEquivalent ?? "", modifiers: favorite?.modifiers ?? [])
         }
@@ -940,6 +971,12 @@ private final class ExposeNativeCard: NSView {
         if foil.isHistoryEntry { add("Delete History Record", #selector(deleteHistory), symbol: "trash", key: "\u{8}", modifiers: .command) }
         if foil.canCloseWindow { add("Close (ContextMenu)", #selector(closeWindow), symbol: "xmark.circle", key: "\u{8}", modifiers: .command) }
         return menu.items.isEmpty ? nil : menu
+    }
+    @objc private func editGlobalShortcut() {
+        if let foil { FoilExposeController.shared.editHistoryShortcut(id: foil.id) }
+    }
+    @objc private func removeGlobalShortcut() {
+        if let foil { FoilExposeController.shared.editHistoryShortcut(id: foil.id, remove: true) }
     }
     @objc private func toggleFavorite() { if let foil { model?.onTogglePinned(foil) } }
     @objc private func showInformation() { if let foil { model?.onShowInformation(foil) } }

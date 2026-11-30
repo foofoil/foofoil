@@ -433,6 +433,7 @@ final class HistorySearchWindowController: ObservableObject {
     }
 
     func windowDidResignKey(_ notification: Notification) {
+        guard window?.attachedSheet == nil else { return }
         // 系统授权面板接管焦点时保留待打开操作，其余隐藏路径正常取消查询。
         if isOpeningFile { model.stop(); window?.orderOut(nil) }
         else { dismiss() }

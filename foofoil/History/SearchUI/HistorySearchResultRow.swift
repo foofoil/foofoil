@@ -5,6 +5,7 @@ import ImageIO
 struct HistorySearchResultRow: View {
     let result: HistorySearchResult
     let isSelected: Bool
+    var globalShortcut: KeyboardShortcut? = nil
 
     var body: some View {
         SearchResultRow(
@@ -17,7 +18,8 @@ struct HistorySearchResultRow: View {
             isSelected: isSelected,
             historyIsPinned: result.historyIsPinned,
             isRemoteTerminal: result.terminalConfiguration?.ssh != nil,
-            faviconID: result.contentKind == .web ? result.id : nil
+            faviconID: result.contentKind == .web ? result.id : nil,
+            globalShortcut: globalShortcut
         )
     }
 }
@@ -82,6 +84,7 @@ private struct SearchResultRow: View {
     var historyIsPinned = false
     var isRemoteTerminal = false
     var faviconID: UUID? = nil
+    var globalShortcut: KeyboardShortcut? = nil
     @StateObject private var thumbnail = HistorySearchThumbnailLoader()
 
     var body: some View {
@@ -101,7 +104,12 @@ private struct SearchResultRow: View {
                 }
             }
             .frame(width: 52, height: 52).clipShape(RoundedRectangle(cornerRadius: 7))
-            .overlay(alignment: .topTrailing) {
+            .overlay(alignment: .topLeading) {
+                if let globalShortcut {
+                    HistoryGlobalShortcutBadge(shortcut: globalShortcut).padding(2)
+                }
+            }
+            .overlay(alignment: globalShortcut == nil ? .topTrailing : .bottomTrailing) {
                 if historyIsPinned {
                     Image(systemName: "bookmark.fill")
                         .font(.system(size: 10))

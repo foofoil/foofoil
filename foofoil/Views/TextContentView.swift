@@ -12,6 +12,7 @@ struct TextContentView: View {
     @StateObject private var search = HistorySearchWindowController(embedded: true)
     @ObservedObject private var historyManager = HistoryManager.shared
     @State private var shortcutRevision = 0
+    @ObservedObject private var historyShortcuts = HistoryGlobalShortcuts.shared
     @State private var textHeight: CGFloat = 68 // 动态高度，初始为单行行高加上下文档内边距
     @State private var hoveredHistoryID: UUID? = nil
     @State private var isSearchCardHovered = false
@@ -147,6 +148,7 @@ struct TextContentView: View {
                                             HistoryCardView(
                                                 config: config,
                                                 shortcutText: appState.isCommandKeyPressed && index < 9 ? "⌘\(index + 1)" : nil,
+                                                globalShortcut: historyShortcuts.shortcuts[config.id],
                                                 isHovered: hoveredHistoryID == config.id,
                                                 action: {
                                                     let isCurrentlyBlank = appState.imageURL == nil && appState.webURL == nil && appState.text.isEmpty
@@ -162,6 +164,7 @@ struct TextContentView: View {
                                                 }
                                             )
                                             .contextMenu {
+                                                HistoryGlobalShortcutMenuItems(id: config.id, shortcut: historyShortcuts.shortcuts[config.id])
                                                 Button {
                                                     historyManager.setFavorite(id: config.id, pinned: !config.historyIsPinned, toast: appState.toast)
                                                 } label: {

@@ -4,6 +4,7 @@ struct HistorySearchView: View {
     @ObservedObject var model: HistorySearchViewModel
     var embedded = false
     @FocusState private var focused: Bool
+    @ObservedObject private var historyShortcuts = HistoryGlobalShortcuts.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -152,10 +153,12 @@ struct HistorySearchView: View {
                                     sectionLabel("Search History Section")
                                 }
                                 ForEach(Array(model.visibleResults.enumerated()), id: \.element.id) { index, result in
-                                    HistorySearchResultRow(result: result, isSelected: model.selectedID == "history:\(result.id)")
+                                    let shortcut = historyShortcuts.shortcuts[result.id]
+                                    HistorySearchResultRow(result: result, isSelected: model.selectedID == "history:\(result.id)", globalShortcut: shortcut)
                                         .id("history:\(result.id)")
                                         .onTapGesture { model.open(result) }
                                         .contextMenu {
+                                            HistoryGlobalShortcutMenuItems(id: result.id, shortcut: shortcut)
                                             Button { model.togglePinned(result) } label: {
                                                 Label(NSLocalizedString(result.historyIsPinned ? "Unfavorite History" : "Favorite History", comment: ""), systemImage: result.historyIsPinned ? "bookmark.slash.fill" : "bookmark.fill")
                                             }

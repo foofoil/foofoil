@@ -71,13 +71,27 @@ public final class HistoryManager: ObservableObject {
         return succeeded
     }
 
-    /// 显式删除与自动清理分开；只对已钉住的记录要求确认。
+    /// 显式删除收藏或绑定全局键位的历史时先确认。
     @discardableResult
     func requestRemoveFromHistory(_ config: WindowConfig) -> Bool {
         guard let current = repository.config(id: config.id) else { return false }
-        if current.historyIsPinned, Self.pinnedDeletionAlert().runModal() != .alertSecondButtonReturn { return false }
+        if current.historyIsPinned || HistoryGlobalShortcuts.shared.shortcuts[current.id] != nil {
+            guard Self.historyDeletionAlert(for: current).runModal() == .alertSecondButtonReturn else { return false }
+        }
         removeFromHistory(current)
         return true
+    }
+
+    static func historyDeletionAlert(for config: WindowConfig) -> NSAlert {
+        let alert = pinnedDeletionAlert()
+        let hasShortcut = HistoryGlobalShortcuts.shared.shortcuts[config.id] != nil
+        if !config.historyIsPinned {
+            alert.messageText = NSLocalizedString("Delete History Record", comment: "")
+            alert.informativeText = NSLocalizedString("History Delete Removes Global Shortcut", comment: "")
+        } else if hasShortcut {
+            alert.informativeText += "\n\n" + NSLocalizedString("History Delete Removes Global Shortcut", comment: "")
+        }
+        return alert
     }
 
     static func pinnedDeletionAlert() -> NSAlert {

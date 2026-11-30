@@ -1,8 +1,9 @@
+import AppKit
 import Foundation
 import SQLite3
 
 nonisolated final class HistoryDatabase {
-    static let schemaVersion = 29
+    static let schemaVersion = 30
 
     private let queue = DispatchQueue(label: "com.foofoil.history.database", qos: .utility)
     private var connection: OpaquePointer?
@@ -356,6 +357,38 @@ nonisolated final class HistoryDatabase {
         }
     }
 
+    func globalShortcuts() throws -> [HistoryGlobalShortcutBinding] {
+        try queue.sync {
+            var bindings: [HistoryGlobalShortcutBinding] = []
+            try withStatement("""
+                SELECT s.history_id, h.display_title, s.key_equivalent, s.modifiers
+                FROM history_global_shortcuts s JOIN history_items h ON h.id = s.history_id
+                ORDER BY h.display_title COLLATE NOCASE, h.id
+                """, bindings: []) { statement in
+                while sqlite3_step(statement) == SQLITE_ROW {
+                    guard let id = UUID(uuidString: text(statement, 0)) else { continue }
+                    let shortcut = KeyboardShortcut(keyEquivalent: text(statement, 2),
+                                                    modifiers: .init(rawValue: UInt(sqlite3_column_int64(statement, 3))))
+                    bindings.append(HistoryGlobalShortcutBinding(id: id, title: text(statement, 1), shortcut: shortcut))
+                }
+            }
+            return bindings
+        }
+    }
+
+    func setGlobalShortcut(_ shortcut: KeyboardShortcut?, for id: UUID) throws {
+        try queue.sync {
+            if let shortcut {
+                try executePrepared("""
+                    INSERT INTO history_global_shortcuts(history_id, key_equivalent, modifiers) VALUES (?, ?, ?)
+                    ON CONFLICT(history_id) DO UPDATE SET key_equivalent = excluded.key_equivalent, modifiers = excluded.modifiers
+                    """, bindings: [id.uuidString, shortcut.keyEquivalent, Int(shortcut.modifierFlags)])
+            } else {
+                try executePrepared("DELETE FROM history_global_shortcuts WHERE history_id = ?", bindings: [id.uuidString])
+            }
+        }
+    }
+
     func remove(id: UUID) throws {
         try queue.sync { try transaction { try deleteItem(id: id) } }
     }
@@ -507,6 +540,11 @@ nonisolated final class HistoryDatabase {
             CREATE INDEX IF NOT EXISTS idx_history_web_url ON history_items(web_url) WHERE web_url IS NOT NULL;
             CREATE INDEX IF NOT EXISTS idx_history_actual_web_url ON history_items(actual_web_url) WHERE actual_web_url IS NOT NULL;
             CREATE INDEX IF NOT EXISTS idx_history_source_fingerprint ON history_items(source_fingerprint) WHERE source_fingerprint IS NOT NULL;
+            CREATE TABLE IF NOT EXISTS history_global_shortcuts (
+                history_id TEXT PRIMARY KEY NOT NULL REFERENCES history_items(id) ON DELETE CASCADE,
+                key_equivalent TEXT NOT NULL, modifiers INTEGER NOT NULL,
+                UNIQUE(key_equivalent, modifiers)
+            );
             CREATE TABLE IF NOT EXISTS search_chunks (
                 id INTEGER PRIMARY KEY, history_id TEXT NOT NULL, chunk_kind INTEGER NOT NULL,
                 ordinal INTEGER NOT NULL, page_number INTEGER, original_text TEXT NOT NULL,

@@ -321,6 +321,46 @@ struct FoilExposeShortcutTests {
         #expect(overview.isShowing)
     }
 
+    @Test @MainActor func boundHistoryKeepsItsOverviewNumberAndSummonsExistingFoil() throws {
+        let repository = HistoryRepository.shared
+        let delegate = try #require(NSApp.delegate as? AppDelegate)
+        let config = WindowConfig(id: UUID(), text: "Bound history selection regression")
+        let next = FoilExposeItem(id: UUID(), controller: nil, isHistoryEntry: true,
+                                  title: "Next", symbolName: "note.text", contentKind: .note, thumbnailPath: nil)
+        let shortcut = KeyboardShortcut(keyEquivalent: "9", modifiers: [.control, .option, .shift])
+        let store = HistoryGlobalShortcuts.shared
+        defer {
+            delegate.windowControllers.filter { $0.appState.id == config.id }.forEach { $0.close() }
+            if let saved = repository.config(id: config.id) { HistoryManager.shared.removeFromHistory(saved) }
+            store.reload()
+        }
+        #expect(repository.upsert(config))
+        #expect(store.update(shortcut, for: config.id) == nil)
+        #expect(store.shortcuts[config.id] == shortcut)
+        #expect(!store.unavailableIDs.contains(config.id))
+
+        let bound = FoilExposeItem(id: config.id, controller: nil, isHistoryEntry: true,
+                                   title: "Bound", symbolName: "note.text", contentKind: .note, thumbnailPath: nil,
+                                   hasHistoryRecord: true)
+        let model = FoilExposeModel(items: [], historyItems: [bound, next], fileSearch: { _, _ in },
+                                    cancelFiles: {}, musicEnabled: { false })
+        model.selectScope(.history)
+        #expect(model.item(forKey: "1")?.id == bound.id)
+        #expect(model.item(forKey: "2")?.id == next.id)
+
+        delegate.summonHistoryItem(id: config.id)
+        let opened = try #require(delegate.windowControllers.first { $0.appState.id == config.id })
+        delegate.summonHistoryItem(id: config.id)
+        let matching = delegate.windowControllers.filter { $0.appState.id == config.id }
+        #expect(matching.count == 1)
+        #expect(matching.first === opened)
+        opened.close()
+        delegate.summonHistoryItem(id: config.id)
+        let reopened = try #require(delegate.windowControllers.first { $0.appState.id == config.id })
+        #expect(reopened !== opened)
+        #expect(reopened.appState.text == config.text)
+    }
+
     @Test @MainActor func overviewAlertsKeepBackgroundVisibleAndCompleteAsSheets() async throws {
         let screen = try #require(NSScreen.main)
         let model = FoilExposeModel(items: [], historyItems: [], fileSearch: { _, _ in }, cancelFiles: {}, musicEnabled: { false })

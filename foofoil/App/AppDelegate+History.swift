@@ -31,6 +31,9 @@ extension AppDelegate {
                     title = NSLocalizedString("Untitled Note", comment: "")
                 }
 
+                if let shortcut = HistoryGlobalShortcuts.shared.shortcuts[config.id] {
+                    title += "    \(shortcut.displayString)"
+                }
                 let item = NSMenuItem(title: title, action: #selector(openHistoryItemAction(_:)), keyEquivalent: "")
                 item.keyEquivalentModifierMask = []
                 item.withSymbol(config.historyMenuSymbolName)
@@ -95,6 +98,9 @@ extension AppDelegate {
                 }
 
                 // ⌘1-9 不再作为全局菜单快捷键；打开最近历史仅在空白箔窗口内生效。
+                if let shortcut = HistoryGlobalShortcuts.shared.shortcuts[config.id] {
+                    title += "    \(shortcut.displayString)"
+                }
                 let item = NSMenuItem(title: title, action: #selector(openHistoryItemAction(_:)), keyEquivalent: "")
                 item.keyEquivalentModifierMask = []
                 item.withSymbol(config.historyMenuSymbolName)
@@ -222,6 +228,24 @@ extension AppDelegate {
         return controller
     }
 
+    /// 全局召唤优先把现有箔片带回来，尤其避免重启已经打开的终端会话。
+    func summonHistoryItem(id: UUID) {
+        guard let config = HistoryRepository.shared.config(id: id),
+              SettingsStore.shared.appleMusicLibraryEnabled || config.appleMusicReference == nil else { return }
+        FoilExposeController.shared.dismiss()
+        HistorySearchWindowController.shared.dismiss()
+        if let controller = windowControllers.first(where: { $0.appState.id == id && !$0.appState.isIncognito && $0.window != nil }) {
+            controller.window?.deminiaturize(nil)
+            activateWindow(controller)
+            controller.window?.orderFrontRegardless()
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+            if let controller = openHistoryConfig(config: config, id: id) {
+                activateWindow(controller)
+            }
+        }
+    }
+
     @objc func openHistoryItemAction(_ sender: NSMenuItem) {
         guard let config = sender.representedObject as? WindowConfig,
               SettingsStore.shared.appleMusicLibraryEnabled || config.appleMusicReference == nil else { return }
@@ -239,6 +263,11 @@ extension AppDelegate {
         let alert = NSAlert()
         alert.messageText = NSLocalizedString("Confirm Clear History", comment: "")
         alert.informativeText = NSLocalizedString("This will clear history and cached content for closed windows, plus WebKit website cache, cookies, and stored website data.", comment: "")
+        let openIDs = Set(windowControllers.filter { !$0.appState.isIncognito }.map { $0.appState.id })
+        let boundIDs = HistoryGlobalShortcuts.shared.shortcuts.keys.filter { !openIDs.contains($0) }
+        if boundIDs.contains(where: { HistoryRepository.shared.config(id: $0)?.historyIsPinned == false }) {
+            alert.informativeText += "\n\n" + NSLocalizedString("History Clear Removes Global Shortcuts", comment: "")
+        }
         alert.alertStyle = .warning
         alert.addButton(withTitle: NSLocalizedString("Clear", comment: ""))
         alert.addButton(withTitle: NSLocalizedString("Cancel", comment: ""))

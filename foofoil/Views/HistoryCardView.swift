@@ -13,6 +13,7 @@ import AppKit
 struct HistoryCardView: View {
     let config: WindowConfig
     var shortcutText: String? = nil
+    var globalShortcut: KeyboardShortcut? = nil
     var isHovered: Bool = false
     let action: () -> Void
 
@@ -26,7 +27,12 @@ struct HistoryCardView: View {
                     .opacity(isPressed ? 0.7 : (isHovered ? 1.0 : 0.95))
             )
             .cornerRadius(8)
-            .overlay(alignment: .topTrailing) {
+            .overlay(alignment: .topLeading) {
+                if let globalShortcut {
+                    HistoryGlobalShortcutBadge(shortcut: globalShortcut).padding(2)
+                }
+            }
+            .overlay(alignment: globalShortcut == nil ? .topTrailing : .bottomLeading) {
                 if config.historyIsPinned {
                     Image(systemName: "bookmark.fill")
                         .foregroundStyle(Color(nsColor: .systemYellow))

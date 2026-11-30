@@ -53,6 +53,24 @@ nonisolated public final class HistoryRepository: @unchecked Sendable {
         try? database?.visitDates(id: id)
     }
 
+    static let recordsDidChange = Notification.Name("HistoryRepositoryRecordsDidChange")
+
+    func globalShortcuts() -> [HistoryGlobalShortcutBinding]? {
+        try? database?.globalShortcuts()
+    }
+
+    @discardableResult
+    func setGlobalShortcut(_ shortcut: KeyboardShortcut?, for id: UUID) -> Bool {
+        guard let database else { return false }
+        do {
+            try database.setGlobalShortcut(shortcut.map(IncognitoOpening.canonical), for: id)
+            return true
+        } catch {
+            NSLog("历史快捷键保存失败：%@", error.localizedDescription)
+            return false
+        }
+    }
+
     public func touch(id: UUID) { try? database?.touch(id: id) }
     public func remove(id: UUID) { _ = remove(ids: [id]) }
     public func updateThumbnailPath(id: UUID, path: String?) { try? database?.updateThumbnailPath(id: id, path: path) }
@@ -67,6 +85,7 @@ nonisolated public final class HistoryRepository: @unchecked Sendable {
         do {
             try database.remove(ids: ids)
             deletedIDs.formUnion(ids)
+            NotificationCenter.default.post(name: Self.recordsDidChange, object: self)
             return true
         }
         catch { NSLog("批量删除历史失败：%@", error.localizedDescription); return false }
@@ -76,7 +95,11 @@ nonisolated public final class HistoryRepository: @unchecked Sendable {
         mutationLock.lock()
         defer { mutationLock.unlock() }
         let removed = Set(recent(limit: Int.max).filter { !$0.historyIsPinned }.map(\.id)).subtracting(ids)
-        do { try database?.removeAll(excluding: ids); deletedIDs.formUnion(removed) }
+        do {
+            try database?.removeAll(excluding: ids)
+            deletedIDs.formUnion(removed)
+            NotificationCenter.default.post(name: Self.recordsDidChange, object: self)
+        }
         catch { NSLog("历史清除失败：%@", error.localizedDescription) }
     }
 
@@ -102,7 +125,10 @@ nonisolated public final class HistoryRepository: @unchecked Sendable {
         deletedIDs.remove(id)
     }
 
-    public func rename(id: UUID, title: String) { try? database?.rename(id: id, title: title) }
+    public func rename(id: UUID, title: String) {
+        guard let database, (try? database.rename(id: id, title: title)) != nil else { return }
+        NotificationCenter.default.post(name: Self.recordsDidChange, object: self)
+    }
     public var searchDatabaseSize: Int64 { database?.searchDatabaseSize() ?? 0 }
 
     @discardableResult

@@ -115,6 +115,8 @@ final class ShortcutRecorderButton: NSButton {
     private func beginRecording() {
         guard !isRecording else { return }
         isRecording = true
+        FoilExposeController.shared.setRecordingShortcut(true)
+        NotificationCenter.default.addObserver(self, selector: #selector(recordingWindowResignedKey), name: NSWindow.didResignKeyNotification, object: window)
         updateTitle()
         notifyRecordingChange()
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged, .leftMouseDown]) { [weak self] event in
@@ -156,8 +158,8 @@ final class ShortcutRecorderButton: NSButton {
             }
             if event.keyCode == 51 { // Delete 清除快捷键
                 self.shortcut = nil
-                onChange?(nil)
                 endRecording()
+                onChange?(nil)
                 return nil
             }
             let shortcut = KeyboardShortcut(
@@ -170,18 +172,22 @@ final class ShortcutRecorderButton: NSButton {
                 return nil
             }
             self.shortcut = shortcut
-            onChange?(shortcut)
             endRecording()
+            onChange?(shortcut)
             return nil
         default:
             return event
         }
     }
 
+    @objc private func recordingWindowResignedKey() { endRecording() }
+
     private func endRecording() {
         guard isRecording else { return }
         isRecording = false
         removeMonitor()
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
+        FoilExposeController.shared.setRecordingShortcut(false)
         updateTitle()
         notifyRecordingChange()
     }

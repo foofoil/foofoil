@@ -38,7 +38,7 @@ extension KeyboardShortcutStore {
     }
 
     /// 检查候选键及其无痕派生键；只读运行中菜单补齐系统固定键位。
-    func validationMessage(_ candidate: KeyboardShortcut?, for definition: KeyboardShortcutDefinition) -> String? {
+    func validationMessage(_ candidate: KeyboardShortcut?, for definition: KeyboardShortcutDefinition, historyID: UUID? = nil) -> String? {
         if followsGlobalShortcut(definition) { return NSLocalizedString("Shortcut Follows Global", comment: "") }
         guard let candidate else { return nil }
         let opensContent = IncognitoOpening.titles[definition.id] != nil
@@ -69,6 +69,9 @@ extension KeyboardShortcutStore {
             if !(definition.id == "global.openClipboardIncognito" && other.id == "file.openClipboardContent"),
                let title = IncognitoOpening.titles[other.id], let shortcut = incognitoShortcut(forID: other.id),
                let error = conflict(shortcut, title: NSLocalizedString(title, comment: "")) { return error }
+        }
+        for binding in HistoryGlobalShortcuts.shared.bindings where binding.id != historyID {
+            if let error = conflict(binding.shortcut, title: binding.displayTitle) { return error }
         }
         func inspect(_ menu: NSMenu?) -> String? {
             guard let menu else { return nil }

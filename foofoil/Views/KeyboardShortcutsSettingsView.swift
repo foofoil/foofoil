@@ -20,6 +20,7 @@ private extension View {
 /// 快捷键配置面板：按分组列出可配置命令，点击右侧控件即可重新录制。
 /// 以后新增快捷键只需向 `KeyboardShortcutCatalog` 追加分组，界面自动扩展。
 struct KeyboardShortcutsSettingsView: View {
+    @ObservedObject private var historyShortcuts = HistoryGlobalShortcuts.shared
     /// 按名称搜索的关键词。
     @State private var nameQuery = ""
     /// 按快捷键搜索的键位；nil 表示不按快捷键过滤。
@@ -33,6 +34,14 @@ struct KeyboardShortcutsSettingsView: View {
 
     private var searchResults: [KeyboardShortcutSearchResult] {
         KeyboardShortcutCatalog.searchResults(nameQuery: nameQuery, shortcutQuery: shortcutQuery)
+    }
+
+    private var historyResults: [HistoryGlobalShortcutBinding] {
+        let query = nameQuery.trimmingCharacters(in: .whitespaces)
+        return historyShortcuts.bindings.filter { binding in
+            (query.isEmpty || binding.displayTitle.localizedCaseInsensitiveContains(query))
+                && (shortcutQuery.map(IncognitoOpening.canonical) ?? binding.shortcut) == binding.shortcut
+        }
     }
 
     /// 搜索栏左侧：录制时为呼吸的录制提示，已选键位时显示键位，否则为名称输入框。
@@ -92,7 +101,7 @@ struct KeyboardShortcutsSettingsView: View {
 
             Form {
                 if isFiltering {
-                    if searchResults.isEmpty {
+                    if searchResults.isEmpty && historyResults.isEmpty {
                         Text(NSLocalizedString("No Matching Shortcuts", comment: ""))
                             .foregroundStyle(.secondary)
                     }
@@ -113,6 +122,36 @@ struct KeyboardShortcutsSettingsView: View {
                             }
                         } header: {
                             sectionHeader(section)
+                        }
+                    }
+                }
+                if !historyResults.isEmpty {
+                    Section("History Global Shortcuts") {
+                        ForEach(historyResults) { binding in
+                            HStack {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(binding.displayTitle)
+                                    if historyShortcuts.unavailableIDs.contains(binding.id) {
+                                        Text("History Shortcut Registration Failed")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                Spacer()
+                                Button(binding.shortcut.displayString) {
+                                    let window = NSApp.keyWindow
+                                    Task { await HistoryGlobalShortcutEditor.edit(id: binding.id, on: window) }
+                                }
+                                .accessibilityLabel(Text(String(format: NSLocalizedString("History Global Shortcut Format", comment: ""), binding.shortcut.displayString)))
+                                Button {
+                                    let window = NSApp.keyWindow
+                                    Task { await HistoryGlobalShortcutEditor.remove(id: binding.id, on: window) }
+                                } label: {
+                                    Image(systemName: "minus.circle")
+                                }
+                                .help(Text("Remove History Global Shortcut"))
+                                .accessibilityLabel(Text("Remove History Global Shortcut"))
+                            }
                         }
                     }
                 }

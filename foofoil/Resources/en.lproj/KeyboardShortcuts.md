@@ -140,6 +140,8 @@ Default window positioning keys (see the table for custom bindings): Control–O
 
 History → Favorite Current Foil toggles the current foil’s favorite status using the current shortcut shown above. A brief toast confirms the result inside the foil; history searches and Exposé show it in their own panel. Clear History keeps favorited records and their managed content. Add or remove a favorite from its context menu in history, Quick Open, or Exposé. Exposé’s Favorites filter preserves history order; Quick Open favors favorited records among similarly relevant matches. Deleting a favorited record requires confirmation and does not delete its original file.
 
+Right-click a history record in Exposé, Quick Open or an empty foil to set a global shortcut. The shortcut brings an open foil forward or restores it from history if closed. Manage bindings in Settings → Keyboard Shortcuts → History Global Shortcuts. Deleting a history record removes its binding.
+
 
 ## System and Editing
 
@@ -163,7 +165,7 @@ Editing shortcuts apply to text fields or selectable content, depending on focus
 ## Inside Foil Overview
 
 - Moving the keyboard highlight to the top row scrolls the list to the top, revealing its heading.
-- Arrow keys select; ↑ / ↓ move between visual rows using the cards’ left edges for alignment; Return activates the selected foil or opens the selected Spotlight file. Spotlight file results support the same arrow-key navigation. Control + number or letter selects numbered items directly, including offscreen items. The first 30 items are numbered 1–9, 0, then A–Z with the navigation letters A/E/P/N/F/B skipped (C, D, G, H, I, J, K, L, M, O, Q–Z) in list order; scrolling does not change their numbers.
+- Arrow keys select; ↑ / ↓ move between visual rows using the cards’ left edges for alignment; Return activates the selected foil or opens the selected Spotlight file. Spotlight file results support the same arrow-key navigation. Control + number or letter selects numbered items directly, including offscreen items. The first 30 items are numbered 1–9, 0, then A–Z with the navigation letters A/E/P/N/F/B skipped (C, D, G, H, I, J, K, L, M, O, Q–Z) in list order; scrolling does not change their numbers. Cards with a global shortcut show that shortcut in the badge and keep their Control + number or letter in the same list position.
 - The search field keeps keyboard focus; Tab and Shift-Tab do not move focus. Input method composition retains Tab. Click the clipboard button or use its shortcut to open clipboard content; hold Option to open incognito and show its shortcut.
 - ⌃P / ⌃N / ⌃F / ⌃B move the highlight up / down / right / left, taking priority over letter selection while keeping search focused.
 - ⌃A / ⌃E move the highlight to the start / end of the current row, keeping search focused.

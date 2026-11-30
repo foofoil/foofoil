@@ -912,6 +912,7 @@ final class FoilExposeController {
     private var clipboardHotKeyRef: EventHotKeyRef?
     private var incognitoClipboardHotKeyRef: EventHotKeyRef?
     private var hotKeyHandler: EventHandlerRef?
+    private var isRecordingShortcut = false
     /// 系统面板（文件选择、授权）展示期间：覆盖层让出焦点，键盘监听放行，避免误操作覆盖层。
     private var isPresentingSystemUI = false
     private var isOpeningFile = false
@@ -943,8 +944,16 @@ final class FoilExposeController {
     /// 启动入口：安装事件处理器并按当前配置注册总览与剪贴板全局热键。
     /// 经 Carbon RegisterEventHotKey，浮箔未激活时也能唤起覆盖层；不需要输入监控或辅助功能权限。
     func installGlobalHotKey() {
-        installEventHandlerIfNeeded()
         applyConfiguredGlobalHotKey()
+        HistoryGlobalShortcuts.shared.reload()
+    }
+
+    /// 录制时释放已注册的键位，让按键进入录制控件而非触发现有命令。
+    func setRecordingShortcut(_ recording: Bool) {
+        isRecordingShortcut = recording
+        if recording { HistoryGlobalShortcuts.shared.setRecording(true) }
+        applyConfiguredGlobalHotKey()
+        if !recording { HistoryGlobalShortcuts.shared.setRecording(false) }
     }
 
     /// 快捷键配置变更后重新注册全局热键。
@@ -963,6 +972,7 @@ final class FoilExposeController {
             _ = UnregisterEventHotKey(incognitoClipboardHotKeyRef)
             self.incognitoClipboardHotKeyRef = nil
         }
+        guard !isRecordingShortcut else { return }
         incognitoClipboardHotKeyRef = registerGlobalHotKey(definitionID: "global.openClipboardIncognito", id: 3)
         clipboardHotKeyRef = registerGlobalHotKey(definitionID: "global.openClipboardContent", id: 2)
         showAllHotKeyRef = registerGlobalHotKey(definitionID: "window.showAllFoils", id: 1)
@@ -971,7 +981,13 @@ final class FoilExposeController {
     private func registerGlobalHotKey(definitionID: String, id: UInt32) -> EventHotKeyRef? {
         guard let definition = KeyboardShortcutCatalog.definition(withID: definitionID),
               let shortcut = KeyboardShortcutStore.shared.shortcut(for: definition) else { return nil }
-        guard shortcut.hasRequiredModifiers,
+        let hotKey = registerGlobalHotKey(shortcut, id: id)
+        if hotKey == nil { NSLog("全局热键注册失败：%@", definitionID) }
+        return hotKey
+    }
+
+    func registerGlobalHotKey(_ shortcut: KeyboardShortcut, id: UInt32, exclusive: Bool = false) -> EventHotKeyRef? {
+        guard hotKeyHandler != nil, shortcut.hasRequiredModifiers,
               let keyCode = shortcut.carbonKeyCode else { return nil }
 
         var hotKey: EventHotKeyRef?
@@ -981,14 +997,10 @@ final class FoilExposeController {
             shortcut.carbonModifiers,
             hotKeyID,
             GetApplicationEventTarget(),
-            0,
+            exclusive ? OptionBits(kEventHotKeyExclusive) : 0,
             &hotKey
         )
-        guard status == noErr else {
-            NSLog("浮箔总览：全局热键注册失败（%d，命令 %@）", status, definitionID)
-            return nil
-        }
-        return hotKey
+        return status == noErr ? hotKey : nil
     }
 
     private func installEventHandlerIfNeeded() {
@@ -1007,16 +1019,18 @@ final class FoilExposeController {
                                         EventParamType(typeEventHotKeyID), nil,
                                         MemoryLayout<EventHotKeyID>.size, nil, &hotKeyID) == noErr,
                       hotKeyID.signature == OSType(0x464F_494C) else { return OSStatus(eventNotHandledErr) }
-                MainActor.assumeIsolated {
+                return MainActor.assumeIsolated {
                     if hotKeyID.id == 2 {
                         FoilExposeController.shared.openClipboard()
                     } else if hotKeyID.id == 3 {
                         FoilExposeController.shared.openClipboard(isIncognito: true)
                     } else if hotKeyID.id == 1 {
                         FoilExposeController.shared.handleGlobalHotKey()
+                    } else if !HistoryGlobalShortcuts.shared.summon(eventID: hotKeyID.id) {
+                        return OSStatus(eventNotHandledErr)
                     }
+                    return noErr
                 }
-                return noErr
             },
             1,
             &eventType,
@@ -1378,6 +1392,22 @@ final class FoilExposeController {
         controller.close()
     }
 
+    func editHistoryShortcut(id: UUID, remove: Bool = false) {
+        guard !isPresentingSystemUI, let model, let panel = panels.first, panel.attachedSheet == nil else { return }
+        isPresentingSystemUI = true
+        Task { [self] in
+            defer {
+                isPresentingSystemUI = false
+                if self.model === model {
+                    focusPanel()
+                    if model.isSearching { model.requestSearchFieldFocus() }
+                }
+            }
+            if remove { await HistoryGlobalShortcutEditor.remove(id: id, on: panel) }
+            else { await HistoryGlobalShortcutEditor.edit(id: id, on: panel) }
+        }
+    }
+
     private func renameItem(_ item: FoilExposeItem) {
         guard item.canRenameTitle, !isPresentingSystemUI,
               let model, let panel = panels.first, panel.attachedSheet == nil else { return }
@@ -1422,8 +1452,8 @@ final class FoilExposeController {
             }).value, self.model === model else { return }
             // 历史卡片菜单打开期间该条目可能已恢复成活跃箔片，避免清除其恢复数据。
             guard (NSApp.delegate as? AppDelegate)?.windowControllers.contains(where: { $0.appState.id == item.id }) != true else { return }
-            if config.historyIsPinned {
-                guard await Self.presentAlert(HistoryManager.pinnedDeletionAlert(), on: panel) == .alertSecondButtonReturn,
+            if config.historyIsPinned || HistoryGlobalShortcuts.shared.shortcuts[historyID] != nil {
+                guard await Self.presentAlert(HistoryManager.historyDeletionAlert(for: config), on: panel) == .alertSecondButtonReturn,
                       self.model === model else { return }
             }
             if await HistoryManager.shared.removeFromHistory([config]) {
@@ -1460,6 +1490,9 @@ final class FoilExposeController {
             let alert = NSAlert()
             alert.messageText = title
             alert.informativeText = String(format: NSLocalizedString("Expose Clear History Confirmation Format", comment: ""), targets.count)
+            if HistoryGlobalShortcuts.shared.hasBinding(among: targets.lazy.map(\.id)) {
+                alert.informativeText += "\n\n" + NSLocalizedString("History Clear Removes Global Shortcuts", comment: "")
+            }
             alert.alertStyle = .warning
             alert.addButton(withTitle: NSLocalizedString("Cancel", comment: ""))
             let clearButton = alert.addButton(withTitle: NSLocalizedString("Clear", comment: ""))
