@@ -839,6 +839,8 @@ extension AppDelegate {
                         showNewWindow(with: state)
                     }
                 }
+            } else if let action = BackgroundShortcutAction(url: url) {
+                performBackgroundShortcut(action)
             } else if url.scheme == "foofoil" {
                 if url.host == "open-clipboard" {
                     NSApp.activate(ignoringOtherApps: true)

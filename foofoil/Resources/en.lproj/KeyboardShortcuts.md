@@ -16,6 +16,8 @@ Ordinary opening actions only reuse ordinary blank foils; incognito opening crea
 | --- | --- | --- | --- |
 {{global}}
 
+After ⌘Q, the currently configured global shortcuts for Overview, regular and incognito clipboard opening, and individual history items remain available until you log out. To turn this off, go to Settings → General → Keep Global Shortcuts After Quitting.
+
 When a clipboard global shortcut is assigned, its app shortcut follows the same binding and cannot be edited separately. Previous app bindings stop working until the global shortcut is cleared; this also replaces both previous incognito clipboard shortcuts.
 
 Both clipboard global shortcuts can be configured independently in Settings → Keyboard Shortcuts → Global and are unassigned by default. Open Clipboard Incognito creates a new incognito foil even when another app is active.

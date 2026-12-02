@@ -5,6 +5,7 @@
 //  Created by tolg on 2026/7/6.
 //
 
+import AppKit
 import XCTest
 
 final class FoofoilUITests: XCTestCase {
@@ -32,6 +33,24 @@ final class FoofoilUITests: XCTestCase {
         // Use XCTAssert and related functions to verify your tests produce the correct results.
         // XCUIAutomation Documentation
         // https://developer.apple.com/documentation/xcuiautomation
+    }
+
+    @MainActor
+    func testBackgroundOverviewLaunchSkipsBlankFoil() async throws {
+        let appURL = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("foofoil.app")
+        let app = XCUIApplication(url: appURL)
+        if app.state != .notRunning { app.terminate() }
+
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.arguments = makeTestApplication().launchArguments
+            + ["--background-shortcut", "-keepOverviewShortcutAfterQuit", "NO"]
+        configuration.activates = false
+        let url = try XCTUnwrap(URL(string: "foofoil://show-overview"))
+        let runningApp = try await NSWorkspace.shared.open([url], withApplicationAt: appURL, configuration: configuration)
+        defer { runningApp.terminate() }
+
+        XCTAssertTrue(app.buttons["expose.newFoil"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["blank.clipboard"].exists)
     }
 
     @MainActor

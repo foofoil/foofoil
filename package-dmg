@@ -210,6 +210,9 @@ if (( SIGN_ENABLED )); then
         codesign --force --options runtime "${TIMESTAMP_FLAG[@]}" \
             --sign "$CODESIGN_IDENTITY" "$APP_PATH/Contents/PlugIns/$bundle"
     done
+    print "Signing global shortcut helper..."
+    codesign --force --options runtime "${TIMESTAMP_FLAG[@]}" \
+        --sign "$CODESIGN_IDENTITY" "$APP_PATH/Contents/Helpers/FoofoilGlobalShortcutHelper.app"
     print "Signing foil CLI..."
     codesign --force --options runtime "${TIMESTAMP_FLAG[@]}" \
         --sign "$CODESIGN_IDENTITY" "$APP_PATH/Contents/MacOS/foil"

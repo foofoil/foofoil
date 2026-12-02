@@ -13,6 +13,7 @@ struct GeneralSettingsView: View {
     @ObservedObject private var agentTerminal = (NSApp.delegate as? AppDelegate)?.agentTerminal ?? AgentTerminal()
     @AppStorage("automaticallyRemoveMissingHistory") private var automaticallyRemoveMissingHistory = true
     @State private var launchAtLogin = LaunchAtLogin.isEnabled
+    @AppStorage(BackgroundGlobalShortcuts.preferenceKey) private var keepGlobalShortcutsAfterQuit = BackgroundGlobalShortcuts.defaultEnabled
     @State private var startupBehavior = SettingsStore.shared.startupBehavior
     @State private var navigatorPanelSide = SettingsStore.shared.navigatorPanelSide
     @State private var isFileSearchEnabled = LocalFileSearchSettings.shared.isEnabled
@@ -47,6 +48,13 @@ struct GeneralSettingsView: View {
                     SettingsRowLabel(
                         title: NSLocalizedString("Launch at Login", comment: ""),
                         note: NSLocalizedString("Launch at Login Note", comment: "")
+                    )
+                }
+
+                Toggle(isOn: $keepGlobalShortcutsAfterQuit) {
+                    SettingsRowLabel(
+                        title: NSLocalizedString("Keep Global Shortcuts After Quitting", comment: ""),
+                        note: NSLocalizedString("Keep Global Shortcuts After Quitting Note", comment: "")
                     )
                 }
 

@@ -93,6 +93,7 @@ extension AppDelegate {
 
     /// 快捷键配置变更：菜单键位与全局热键都立即跟随。
     @objc func handleKeyboardShortcutsDidChange() {
+        guard !isShuttingDown else { return }
         applyConfiguredKeyboardShortcuts()
         FoilExposeController.shared.applyConfiguredGlobalHotKey()
     }

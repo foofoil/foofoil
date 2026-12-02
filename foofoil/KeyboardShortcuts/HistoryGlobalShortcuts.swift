@@ -41,7 +41,8 @@ final class HistoryGlobalShortcuts: NSObject, ObservableObject {
     }
 
     func reload() {
-        guard let bindings = HistoryRepository.shared.globalShortcuts() else { return }
+        guard (NSApp.delegate as? AppDelegate)?.isShuttingDown != true,
+              let bindings = HistoryRepository.shared.globalShortcuts() else { return }
         let shortcuts = Dictionary(uniqueKeysWithValues: bindings.map { ($0.id, $0.shortcut) })
         let changed = self.shortcuts != shortcuts
         self.shortcuts = shortcuts
@@ -56,10 +57,14 @@ final class HistoryGlobalShortcuts: NSObject, ObservableObject {
     func setRecording(_ recording: Bool) {
         isRecording = recording
         if recording {
-            for id in Array(registrations.keys) { unregister(id) }
+            releaseHotKeys()
         } else {
             registerMissingShortcuts()
         }
+    }
+
+    func releaseHotKeys() {
+        for id in Array(registrations.keys) { unregister(id) }
     }
 
     private func registerMissingShortcuts() {
@@ -86,12 +91,15 @@ final class HistoryGlobalShortcuts: NSObject, ObservableObject {
     }
 
     func summon(eventID: UInt32) -> Bool {
-        guard let id = registrations.first(where: { $0.value.eventID == eventID })?.key,
-              let delegate = NSApp.delegate as? AppDelegate else { return false }
-        if NSApp.modalWindow == nil, NSApp.keyWindow?.sheetParent == nil {
-            delegate.summonHistoryItem(id: id)
-        }
+        guard let id = registrations.first(where: { $0.value.eventID == eventID })?.key else { return false }
+        summon(id: id)
         return true
+    }
+
+    func summon(id: UUID) {
+        guard NSApp.modalWindow == nil, NSApp.keyWindow?.sheetParent == nil,
+              let delegate = NSApp.delegate as? AppDelegate else { return }
+        delegate.summonHistoryItem(id: id)
     }
 
     func hasBinding<S: Sequence>(among ids: S) -> Bool where S.Element == UUID {

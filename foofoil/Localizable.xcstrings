@@ -15118,6 +15118,40 @@
         }
       }
     },
+    "Keep Global Shortcuts After Quitting": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep Global Shortcuts After Quitting"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "退出后保留全局快捷键"
+          }
+        }
+      }
+    },
+    "Keep Global Shortcuts After Quitting Note": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "After you quit foofoil, your configured global shortcuts can reopen it until you log out."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "退出浮箔后，已配置的全局快捷键仍可唤回浮箔，直到你注销。"
+          }
+        }
+      }
+    },
     "Launch at Login": {
       "extractionState": "manual",
       "localizations": {

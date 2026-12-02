@@ -943,9 +943,20 @@ final class FoilExposeController {
 
     /// 启动入口：安装事件处理器并按当前配置注册总览与剪贴板全局热键。
     /// 经 Carbon RegisterEventHotKey，浮箔未激活时也能唤起覆盖层；不需要输入监控或辅助功能权限。
-    func installGlobalHotKey() {
+    func installGlobalHotKey(afterStopping helper: NSRunningApplication?) {
         applyConfiguredGlobalHotKey()
-        HistoryGlobalShortcuts.shared.reload()
+        guard let helper else {
+            HistoryGlobalShortcuts.shared.reload()
+            return
+        }
+
+        // 手动启动时，等旧助手释放独占的历史键位再注册。
+        Task { @MainActor in
+            for _ in 0..<20 where !helper.isTerminated {
+                try? await Task.sleep(for: .milliseconds(25))
+            }
+            HistoryGlobalShortcuts.shared.reload()
+        }
     }
 
     /// 录制时释放已注册的键位，让按键进入录制控件而非触发现有命令。
@@ -960,6 +971,14 @@ final class FoilExposeController {
     /// 仅注册带修饰键且能映射为 Carbon 键码的组合。
     func applyConfiguredGlobalHotKey() {
         installEventHandlerIfNeeded()
+        releaseGlobalHotKeys()
+        guard !isRecordingShortcut else { return }
+        incognitoClipboardHotKeyRef = registerGlobalHotKey(definitionID: "global.openClipboardIncognito", id: 3)
+        clipboardHotKeyRef = registerGlobalHotKey(definitionID: "global.openClipboardContent", id: 2)
+        showAllHotKeyRef = registerGlobalHotKey(definitionID: "window.showAllFoils", id: 1)
+    }
+
+    func releaseGlobalHotKeys() {
         if let showAllHotKeyRef {
             _ = UnregisterEventHotKey(showAllHotKeyRef)
             self.showAllHotKeyRef = nil
@@ -972,10 +991,6 @@ final class FoilExposeController {
             _ = UnregisterEventHotKey(incognitoClipboardHotKeyRef)
             self.incognitoClipboardHotKeyRef = nil
         }
-        guard !isRecordingShortcut else { return }
-        incognitoClipboardHotKeyRef = registerGlobalHotKey(definitionID: "global.openClipboardIncognito", id: 3)
-        clipboardHotKeyRef = registerGlobalHotKey(definitionID: "global.openClipboardContent", id: 2)
-        showAllHotKeyRef = registerGlobalHotKey(definitionID: "window.showAllFoils", id: 1)
     }
 
     private func registerGlobalHotKey(definitionID: String, id: UInt32) -> EventHotKeyRef? {
@@ -991,7 +1006,7 @@ final class FoilExposeController {
               let keyCode = shortcut.carbonKeyCode else { return nil }
 
         var hotKey: EventHotKeyRef?
-        let hotKeyID = EventHotKeyID(signature: OSType(0x464F_494C) /* 'FOIL' */, id: id)
+        let hotKeyID = EventHotKeyID(signature: BackgroundShortcutLaunch.hotKeySignature, id: id)
         let status = RegisterEventHotKey(
             keyCode,
             shortcut.carbonModifiers,
@@ -1018,7 +1033,7 @@ final class FoilExposeController {
                       GetEventParameter(event, EventParamName(kEventParamDirectObject),
                                         EventParamType(typeEventHotKeyID), nil,
                                         MemoryLayout<EventHotKeyID>.size, nil, &hotKeyID) == noErr,
-                      hotKeyID.signature == OSType(0x464F_494C) else { return OSStatus(eventNotHandledErr) }
+                      hotKeyID.signature == BackgroundShortcutLaunch.hotKeySignature else { return OSStatus(eventNotHandledErr) }
                 return MainActor.assumeIsolated {
                     if hotKeyID.id == 2 {
                         FoilExposeController.shared.openClipboard()
@@ -1352,7 +1367,7 @@ final class FoilExposeController {
     }
 
     /// 剪贴板提示与快捷键共用入口：先收起覆盖层，再打开剪贴板内容。
-    private func openClipboard(isIncognito: Bool = false) {
+    func openClipboard(isIncognito: Bool = false) {
         dismiss()
         NSApp.activate(ignoringOtherApps: true)
         (NSApplication.shared.delegate as? AppDelegate)?.openClipboardContentInNewWindow(isIncognito: isIncognito)

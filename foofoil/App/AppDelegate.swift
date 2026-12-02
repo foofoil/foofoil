@@ -39,6 +39,8 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
     var contentModeCancellables = Set<AnyCancellable>()
     var appleMusicLinkTask: Task<Void, Never>?
     var didOpenFiles = false
+    private var didFinishStartup = false
+    private var pendingBackgroundShortcuts: [BackgroundShortcutAction] = []
     private var isTerminating = false
     var isShuttingDown: Bool { isTerminating }
     /// hide: 漏掉的箔窗，在 didHide 里补 orderOut，unhide 时再还原。
@@ -211,10 +213,13 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
         // 注册后系统可立即投递服务请求，因此先完成打开流程依赖的通知注册。
         NSApp.servicesProvider = self
 
+        let launchedByHelper = CommandLine.arguments.contains(BackgroundShortcutLaunch.argument)
+        let launchedForShortcut = launchedByHelper || !pendingBackgroundShortcuts.isEmpty
+
         // 1. 启动时，如果尚未通过打开文件创建过窗口，且当前窗口列表为空，按启动行为偏好处理
         if !didOpenFiles && windowControllers.isEmpty {
             switch SettingsStore.shared.startupBehavior {
-            case .newWindow:
+            case .newWindow where !launchedForShortcut:
                 let state = AppState()
                 let controller = FloatingWindowController(appState: state)
                 addWindowController(controller)
@@ -239,28 +244,53 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
                         addWindowController(controller)
                         controller.showWindow(nil)
                     }
-                } else {
+                } else if !launchedForShortcut {
                     let state = AppState()
                     let controller = FloatingWindowController(appState: state)
                     addWindowController(controller)
                     controller.showWindow(nil)
                 }
-            case .nothing:
+            case .newWindow, .nothing:
                 break
             }
         }
 
         // 2. 动态创建 macOS 菜单项 (延时到主线程下一个循环，确保在 SwiftUI 初始化菜单之后执行)
         // 全局热键 ⌃⇧⎋ 在启动时注册，浮箔未激活时也能唤起“浮箔总览”。
-        FoilExposeController.shared.installGlobalHotKey()
+        let backgroundHelper = launchedByHelper ? nil : BackgroundGlobalShortcuts.stopOnLaunch()
+        FoilExposeController.shared.installGlobalHotKey(afterStopping: backgroundHelper)
         DispatchQueue.main.async {
             self.setupMainMenu()
             self.updateHistoryMenu()
+            self.didFinishStartup = true
+            let actions = self.pendingBackgroundShortcuts
+            self.pendingBackgroundShortcuts.removeAll()
+            for action in actions { self.performBackgroundShortcut(action) }
             if ExtensionProductPolicy.exposesUserManagement, SettingsStore.shared.extensionAutoCheckUpdates {
                 Task {
                     await ExtensionHost.shared.manager.refreshCatalog()
                 }
             }
+        }
+    }
+
+    func performBackgroundShortcut(_ action: BackgroundShortcutAction) {
+        guard !isShuttingDown else { return }
+        guard didFinishStartup else {
+            pendingBackgroundShortcuts.append(action)
+            return
+        }
+
+        switch action {
+        case .overview:
+            FoilExposeController.shared.show()
+        case .clipboard:
+            FoilExposeController.shared.openClipboard()
+        case .incognitoClipboard:
+            FoilExposeController.shared.openClipboard(isIncognito: true)
+        case .history(let id):
+            guard HistoryRepository.shared.globalShortcuts()?.contains(where: { $0.id == id }) == true else { return }
+            HistoryGlobalShortcuts.shared.summon(id: id)
         }
     }
 
@@ -292,6 +322,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
         Task { @MainActor in
             for task in terminalClosures { await task.value }
             await ExtensionHost.shared.shutdownAndWait()
+            await BackgroundGlobalShortcuts.startAfterQuit()
             sender.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater

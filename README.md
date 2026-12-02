@@ -25,6 +25,8 @@ Local file search uses Spotlight and is enabled by default. Clipboard search off
 
 **Press ⌃⇧Esc from any app to open Foil Overview (Exposé).** It brings open foils, history, and search together so you can find content, switch tasks, and return to your work.
 
+After ⌘Q, configured global shortcuts for Overview, clipboard actions, and history items can reopen foofoil until you log out. To turn this off, go to Settings → General → Keep Global Shortcuts After Quitting.
+
 - **Find the foils you are using.** See open content in one place, switch to a foil, or reveal a hidden window. Hide foils when you need room on the desktop, then find them again in Overview.
 - **Reopen history and favorites.** Find something you viewed earlier, or press ⇧⌘D to filter favorites and keep useful references close at hand.
 - **Search and open directly.** Search history and local files, enter a URL or an existing file path, or press ⇧⌘V to open clipboard content without leaving Overview.

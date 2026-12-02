@@ -348,7 +348,7 @@ struct FoilExposeShortcutTests {
         #expect(model.item(forKey: "1")?.id == bound.id)
         #expect(model.item(forKey: "2")?.id == next.id)
 
-        delegate.summonHistoryItem(id: config.id)
+        delegate.performBackgroundShortcut(.history(config.id))
         let opened = try #require(delegate.windowControllers.first { $0.appState.id == config.id })
         delegate.summonHistoryItem(id: config.id)
         let matching = delegate.windowControllers.filter { $0.appState.id == config.id }
