@@ -70,7 +70,8 @@ final class ShareViewController: NSViewController {
                 let containingApp = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
                 guard containingApp.pathExtension == "app" else { throw CocoaError(.fileNoSuchFile) }
                 let configuration = NSWorkspace.OpenConfiguration()
-                configuration.activates = true
+                // 由主应用在目标箔片准备好后再激活，避免系统先抬起已有窗口。
+                configuration.activates = false
                 try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                     NSWorkspace.shared.open(urls, withApplicationAt: containingApp, configuration: configuration) { _, error in
                         if let error { continuation.resume(throwing: error) }

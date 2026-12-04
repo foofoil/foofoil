@@ -54,6 +54,70 @@ final class FoofoilUITests: XCTestCase {
     }
 
     @MainActor
+    func testBackgroundOpenOnlyRaisesTheTargetFoil() async throws {
+        let appURL = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("foofoil.app")
+        let app = XCUIApplication(url: appURL)
+        app.launchArguments = makeTestApplication().launchArguments
+        app.launchArguments += ["-keepOverviewShortcutAfterQuit", "NO"]
+        app.launch()
+
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = false
+        func send(_ address: String) async throws -> NSRunningApplication {
+            let url = try XCTUnwrap(URL(string: address))
+            return try await NSWorkspace.shared.open([url], withApplicationAt: appURL, configuration: configuration)
+        }
+
+        let runningApp = try await send("foofoil://incognito-share?text=Existing%20foil")
+        defer { runningApp.terminate() }
+        var foilNumbers = await normalWindowOrder(ownerPID: runningApp.processIdentifier)
+        for _ in 0..<50 {
+            if foilNumbers.count >= 2 { break }
+            try await Task.sleep(for: .milliseconds(100))
+            foilNumbers = await normalWindowOrder(ownerPID: runningApp.processIdentifier)
+        }
+        XCTAssertEqual(foilNumbers.count, 2)
+
+        let otherWindow = NSWindow(
+            contentRect: NSRect(x: 160, y: 160, width: 320, height: 240),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        otherWindow.isReleasedWhenClosed = false
+        defer { otherWindow.close() }
+        otherWindow.orderFrontRegardless()
+        otherWindow.makeKey()
+        NSApp.activate(ignoringOtherApps: true)
+        try await Task.sleep(for: .milliseconds(300))
+        let otherNumber = otherWindow.windowNumber
+        let initialOrder = await normalWindowOrder()
+        let otherIndex = try XCTUnwrap(initialOrder.firstIndex(of: otherNumber))
+        XCTAssertTrue(foilNumbers.allSatisfy { (initialOrder.firstIndex(of: $0) ?? -1) > otherIndex })
+
+        _ = try await send("foofoil://show-overview")
+        let newFoil = app.buttons["expose.newFoil"]
+        XCTAssertTrue(newFoil.waitForExistence(timeout: 5))
+        let previousWindows = initialOrder.filter { $0 == otherNumber || foilNumbers.contains($0) }
+        let overviewOrder = await normalWindowOrder()
+        XCTAssertEqual(overviewOrder.filter { previousWindows.contains($0) }, previousWindows)
+
+        newFoil.click()
+        XCTAssertTrue(newFoil.waitForNonExistence(timeout: 5))
+        let newNumbers = await normalWindowOrder(ownerPID: runningApp.processIdentifier).filter { !foilNumbers.contains($0) }
+        let order = await normalWindowOrder().filter { newNumbers.contains($0) || previousWindows.contains($0) }
+        XCTAssertEqual(newNumbers.count, 1)
+        XCTAssertEqual(order, newNumbers + previousWindows)
+    }
+
+    @concurrent
+    private func normalWindowOrder(ownerPID: pid_t? = nil) async -> [Int] {
+        let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
+        return windows.compactMap { window in
+            guard window[kCGWindowLayer as String] as? Int == 0,
+                  ownerPID == nil || window[kCGWindowOwnerPID as String] as? pid_t == ownerPID else { return nil }
+            return window[kCGWindowNumber as String] as? Int
+        }
+    }
+
+    @MainActor
     func testLaunchPerformance() throws {
         // This measures how long it takes to launch your application.
         measure(metrics: [XCTApplicationLaunchMetric()]) {

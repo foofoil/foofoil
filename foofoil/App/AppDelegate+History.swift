@@ -180,7 +180,7 @@ extension AppDelegate {
               SettingsStore.shared.appleMusicLibraryEnabled || config.appleMusicReference == nil else { return }
         if isIncognito {
             openHistoryConfigIncognito(config, target: target)
-        } else { openHistoryConfig(config: config, id: id) }
+        } else { openHistoryConfig(config: config, id: id, activateNewWindow: true) }
     }
 
     /// 无痕恢复使用独立身份，不更新来源历史的访问时间或窗口状态。
@@ -195,7 +195,8 @@ extension AppDelegate {
     }
 
     @discardableResult
-    func openHistoryConfig(config: WindowConfig, id: UUID, reuseBlankWindow: Bool = true) -> FloatingWindowController? {
+    func openHistoryConfig(config: WindowConfig, id: UUID, reuseBlankWindow: Bool = true,
+                           activateNewWindow: Bool = false) -> FloatingWindowController? {
         let musicController = !reuseBlankWindow || config.appleMusicReference == nil ? nil : windowControllers.first { $0.appState.appleMusicReference != nil && !$0.appState.isIncognito }
         let blankController = reuseBlankWindow ? availableBlankWindowController : nil
         let controller: FloatingWindowController
@@ -218,7 +219,8 @@ extension AppDelegate {
             if config.windowFrame == nil { controller.window?.center() }
             addWindowController(controller)
             state.startTerminalForExplicitOpen()
-            controller.showWindow(nil)
+            if activateNewWindow { activateWindow(controller) }
+            else { controller.showWindow(nil) }
         }
         if config.terminalConfiguration?.ssh == nil {
             HistoryRepository.shared.touch(id: id)
@@ -235,14 +237,9 @@ extension AppDelegate {
         FoilExposeController.shared.dismiss()
         HistorySearchWindowController.shared.dismiss()
         if let controller = windowControllers.first(where: { $0.appState.id == id && !$0.appState.isIncognito && $0.window != nil }) {
-            controller.window?.deminiaturize(nil)
             activateWindow(controller)
-            controller.window?.orderFrontRegardless()
         } else {
-            NSApp.activate(ignoringOtherApps: true)
-            if let controller = openHistoryConfig(config: config, id: id) {
-                activateWindow(controller)
-            }
+            openHistoryConfig(config: config, id: id, activateNewWindow: true)
         }
     }
 
@@ -250,9 +247,8 @@ extension AppDelegate {
         guard let config = sender.representedObject as? WindowConfig,
               SettingsStore.shared.appleMusicLibraryEnabled || config.appleMusicReference == nil else { return }
 
-        NSApp.activate(ignoringOtherApps: true)
         // 所有历史入口共用恢复结果，失败时只显示反馈箔，不再创建空白内容窗口。
-        openHistoryConfig(config: config, id: config.id)
+        openHistoryConfig(config: config, id: config.id, activateNewWindow: true)
     }
 
     @objc func clearHistoryAction() {

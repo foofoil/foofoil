@@ -1084,7 +1084,6 @@ final class FoilExposeController {
                 return
             }
             self?.dismiss()
-            NSApp.activate(ignoringOtherApps: true)
             let delegate = NSApp.delegate as? AppDelegate
             if scope == .url { delegate?.openWebURLAction() }
             else if scope == .terminal { delegate?.openTerminal(isIncognito: false) }
@@ -1102,10 +1101,10 @@ final class FoilExposeController {
         model.onEnableFileSearch = { [weak self] in self?.enableFileSearch() }
         model.onNewFoil = { [weak self, weak model] in
             let isIncognito = model?.isOptionPressed == true
-            self?.dismiss()
             guard let delegate = NSApp.delegate as? AppDelegate else { return }
             if isIncognito { delegate.newIncognitoWindowAction() }
             else { delegate.newWindowAction() }
+            self?.dismiss()
         }
         model.onOpenClipboard = { [weak self, weak model] in self?.openClipboard(isIncognito: model?.isOptionPressed == true) }
         model.onClearHistory = { [weak self] category in self?.confirmClearHistory(category) }
@@ -1130,13 +1129,12 @@ final class FoilExposeController {
         }
         self.model = model
 
-        // 先准备总览，再激活应用，避免激活期间恢复其他显示器上的箔片焦点。
+        // 总览是非激活面板，可以单独接收键盘输入，避免唤起背景里的箔片。
         if let screen = Self.activeScreen() {
             let panel = Self.makePanel(for: screen, model: model)
             panel.orderFront(nil)
             panels.append(panel)
         }
-        NSApp.activate(ignoringOtherApps: true)
         focusPanel()
         schedulePanelFocus()
 
@@ -1156,7 +1154,7 @@ final class FoilExposeController {
     /// 让覆盖层面板成为 key window，接收键盘操作。
     private func focusPanel() {
         panels.first?.makeKeyAndOrderFront(nil)
-        // 按 / 时面板可能尚未成为 key（全局热键冷启动的激活是异步的），成为 key 后补一次输入框聚焦。
+        // 面板成为 key 后补一次搜索框聚焦。
         if model?.isSearching == true {
             model?.requestSearchFieldFocus()
         }
@@ -1299,36 +1297,21 @@ final class FoilExposeController {
         return panel
     }
 
-    /// 选择箔片：覆盖层先退场，再把目标窗口调度到最前；占位卡新建空白箔，历史条目恢复历史内容。
+    /// 先让目标箔片接手焦点，避免总览关闭时焦点先退回原来的箔片。
     private func select(_ item: FoilExposeItem) {
+        guard let appDelegate = NSApp.delegate as? AppDelegate else { return }
         if let music = item.musicItem {
-            dismiss()
-            NSApp.activate(ignoringOtherApps: true)
-            (NSApp.delegate as? AppDelegate)?.openAppleMusic(music)
-            return
-        }
-        guard let controller = item.controller, let window = item.window else {
-            dismiss()
-            NSApp.activate(ignoringOtherApps: true)
-            let appDelegate = NSApplication.shared.delegate as? AppDelegate
-            if item.id == FoilExposeItem.cameraCommandID {
-                appDelegate?.openCameraAction()
-            } else if item.isHistoryEntry {
-                appDelegate?.openSearchResultInNewWindow(id: item.id)
-            } else {
-                appDelegate?.showNewWindow(with: AppState())
-            }
-            return
+            appDelegate.openAppleMusic(music)
+        } else if let controller = item.controller, item.window != nil {
+            appDelegate.activateWindow(controller)
+        } else if item.id == FoilExposeItem.cameraCommandID {
+            appDelegate.openCameraAction()
+        } else if item.isHistoryEntry {
+            appDelegate.openSearchResultInNewWindow(id: item.id)
+        } else {
+            appDelegate.showNewWindow(with: AppState())
         }
         dismiss()
-        if window.isMiniaturized {
-            window.deminiaturize(nil)
-        }
-        NSApp.activate(ignoringOtherApps: true)
-        controller.showWindow(nil)
-        window.makeKeyAndOrderFront(nil)
-        // 置顶箔片层级更高，兜底保证目标窗口可见。
-        window.orderFrontRegardless()
     }
 
     /// 打开 Spotlight 文件结果：先检查可读性；
@@ -1359,18 +1342,16 @@ final class FoilExposeController {
         }
     }
 
-    /// 直接输入的网址沿用空白箔打开流程，先收起覆盖层再打开。
+    /// 直接输入的网址沿用空白箔打开流程。
     private func openWebURL(_ url: URL) {
-        dismiss()
-        NSApp.activate(ignoringOtherApps: true)
         (NSApplication.shared.delegate as? AppDelegate)?.openWebURLInPreferredWindow(url)
+        dismiss()
     }
 
-    /// 剪贴板提示与快捷键共用入口：先收起覆盖层，再打开剪贴板内容。
+    /// 剪贴板提示与快捷键共用入口。
     func openClipboard(isIncognito: Bool = false) {
-        dismiss()
-        NSApp.activate(ignoringOtherApps: true)
         (NSApplication.shared.delegate as? AppDelegate)?.openClipboardContentInNewWindow(isIncognito: isIncognito)
+        dismiss()
     }
 
     /// 系统对话框附着在总览上，保持背景可见并让键盘由 sheet 接管。

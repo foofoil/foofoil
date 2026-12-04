@@ -92,9 +92,17 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func activateWindow(_ controller: FloatingWindowController) {
-        NSApp.activate(ignoringOtherApps: true)
-        controller.showWindow(nil)
-        controller.window?.makeKeyAndOrderFront(nil)
+        guard let window = controller.window else { return }
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        if NSApp.isActive {
+            window.makeKeyAndOrderFront(nil)
+        } else {
+            // 先指定要接收焦点的箔片，避免应用激活时把上次的主窗口也带到前面。
+            window.orderFrontRegardless()
+            window.makeKey()
+            window.makeMain()
+            NSApp.activate(ignoringOtherApps: true)
+        }
     }
 
     /// 有箔片处于原生全屏时，其余箔片退出 all-spaces 常驻，避免浮在全屏箔的 Space 上方；

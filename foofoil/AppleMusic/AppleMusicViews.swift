@@ -565,7 +565,7 @@ extension AppDelegate {
         state.prepareAppleMusic(item)
         state.saveState()
         if !state.isIncognito { AppleMusicHistoryArtwork.schedule(item, historyID: state.id) }
-        if let existing { existing.window?.makeKeyAndOrderFront(nil) }
+        if let existing { activateWindow(existing) }
         else { showNewWindow(with: state) }
         AppleMusicPlaybackController.shared.load(item, startingAt: track, playbackMode: state.mediaPlaybackMode)
     }

@@ -62,11 +62,7 @@ extension AppDelegate {
         state.text = markdown
         state.originalImageName = NSLocalizedString(titleKey, comment: "") + ".md"
         state.saveState()
-        if controller.window?.isMiniaturized == true {
-            controller.window?.deminiaturize(nil)
-        }
         activateWindow(controller)
-        controller.window?.orderFrontRegardless()
         return true
     }
 
@@ -84,7 +80,7 @@ extension AppDelegate {
         let controller = FloatingWindowController(appState: state)
         prepareNewWindowFrame(for: controller)
         addWindowController(controller)
-        controller.showWindow(nil)
+        activateWindow(controller)
         return controller
     }
 
@@ -827,7 +823,6 @@ extension AppDelegate {
             if let shared = SharedContentLink(url: url) {
                 let isIncognito = SharedContentLink.isIncognito(url)
                 didOpenFiles = true
-                NSApp.activate(ignoringOtherApps: true)
                 switch shared {
                 case .website(let website): openSharedWebsite(website, isIncognito: isIncognito)
                 case .text(let text):
@@ -843,7 +838,6 @@ extension AppDelegate {
                 performBackgroundShortcut(action)
             } else if url.scheme == "foofoil" {
                 if url.host == "open-clipboard" {
-                    NSApp.activate(ignoringOtherApps: true)
                     _ = openClipboardContentInNewWindow()
                 }
             } else if url.isFileURL {
