@@ -45,6 +45,10 @@ public class FloatingWindow: NSWindow {
     private weak var resizeCursorTrackingView: NSView?
     private var resizeCursorTrackingArea: NSTrackingArea?
     private var currentAccumulatedMagnification: CGFloat = 1.0
+    private var mouseMoveAnchor: (pointer: NSPoint, origin: NSPoint)?
+    private var mouseMoveLocalMonitor: Any?
+    private var mouseMoveGlobalMonitor: Any?
+    private var mouseMoveStopButton: Int?
     static let resizeHitThickness: CGFloat = 8
     private static let resizeCornerExtent: CGFloat = 20
 
@@ -177,8 +181,94 @@ public class FloatingWindow: NSWindow {
     }
 
     public override func close() {
+        endMouseMove()
         resetWindowDragTouches()
         super.close()
+    }
+
+    public override func orderOut(_ sender: Any?) {
+        endMouseMove()
+        super.orderOut(sender)
+    }
+
+    private var canMoveWithMouse: Bool {
+        isVisible && !NSApp.isHidden && !styleMask.contains(.fullScreen)
+            && (windowController as? FloatingWindowController)?.usesFullScreenFrame != true
+    }
+
+    func addMouseMoveMenuItem(to menu: NSMenu) {
+        guard canMoveWithMouse, !menu.items.contains(where: {
+            $0.target === self && $0.action == #selector(beginMouseMove)
+        }) else { return }
+        let item = NSMenuItem(
+            title: NSLocalizedString("Move (ContextMenu)", comment: ""),
+            action: #selector(beginMouseMove),
+            keyEquivalent: ""
+        )
+        item.target = self
+        item.withSymbol("arrow.up.and.down.and.arrow.left.and.right")
+        menu.addItem(item)
+    }
+
+    @objc func beginMouseMove() {
+        startMouseMove(at: NSEvent.mouseLocation)
+    }
+
+    func startMouseMove(at pointer: NSPoint) {
+        guard canMoveWithMouse, mouseMoveAnchor == nil else { return }
+        resetWindowDragTouches()
+        // 从菜单关闭时的指针位置算位移，窗口不会跳到鼠标下。
+        mouseMoveAnchor = (pointer, frame.origin)
+        let buttons: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        let events = buttons.union(.mouseMoved)
+
+        mouseMoveLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: events) { [weak self] event in
+            guard let self, self.handleMouseMoveEvent(event.type, at: NSEvent.mouseLocation),
+                  event.window === self else { return event }
+            // 点在箔内时，这次点击只负责放下窗口。
+            self.mouseMoveStopButton = event.buttonNumber
+            return nil
+        }
+        // 指针离开箔或进入其他应用时，仍可移动和放下窗口。
+        mouseMoveGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: events) { [weak self] event in
+            _ = self?.handleMouseMoveEvent(event.type, at: NSEvent.mouseLocation)
+        }
+    }
+
+    /// 返回这次事件是否是用于放下窗口的鼠标按下。
+    @discardableResult
+    func handleMouseMoveEvent(_ type: NSEvent.EventType, at pointer: NSPoint) -> Bool {
+        guard let anchor = mouseMoveAnchor else { return false }
+        switch type {
+        case .mouseMoved:
+            guard canMoveWithMouse else {
+                endMouseMove()
+                return false
+            }
+            let origin = NSPoint(
+                x: anchor.origin.x + (pointer.x - anchor.pointer.x),
+                y: anchor.origin.y + (pointer.y - anchor.pointer.y)
+            )
+            if origin != frame.origin { setFrameOrigin(origin) }
+            return false
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+            endMouseMove()
+            return true
+        default:
+            return false
+        }
+    }
+
+    func endMouseMove() {
+        mouseMoveAnchor = nil
+        if let mouseMoveLocalMonitor {
+            NSEvent.removeMonitor(mouseMoveLocalMonitor)
+            self.mouseMoveLocalMonitor = nil
+        }
+        if let mouseMoveGlobalMonitor {
+            NSEvent.removeMonitor(mouseMoveGlobalMonitor)
+            self.mouseMoveGlobalMonitor = nil
+        }
     }
 
     private func finishWindowDragUpdates() {
@@ -266,6 +356,21 @@ public class FloatingWindow: NSWindow {
     }
 
     public override func sendEvent(_ event: NSEvent) {
+        if let button = mouseMoveStopButton {
+            switch event.type {
+            case .leftMouseUp, .rightMouseUp, .otherMouseUp:
+                if event.buttonNumber == button {
+                    mouseMoveStopButton = nil
+                    return
+                }
+            case .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
+                if event.buttonNumber == button { return }
+            case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+                if event.buttonNumber == button { mouseMoveStopButton = nil }
+            default:
+                break
+            }
+        }
         let modifiers = KeyboardShortcut.effectiveModifiers(for: event)
         if event.type == .keyDown, handleIncognitoShortcut(event) { return }
         // 三指序列期间不把同一动作解释为正文滚动或网页后退。

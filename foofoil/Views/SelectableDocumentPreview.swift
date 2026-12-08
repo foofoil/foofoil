@@ -59,7 +59,7 @@ private struct DocumentTextPreview: NSViewRepresentable {
         // 富文档保留作者的文字颜色，使用白色纸面，避免深色系统外观下黑字落在深色背景。
         scroll.drawsBackground = true
         scroll.backgroundColor = .white
-        let text = NSTextView(frame: scroll.bounds)
+        let text = FoilTextView(frame: scroll.bounds)
         text.isEditable = false
         text.isSelectable = true
         text.isRichText = true

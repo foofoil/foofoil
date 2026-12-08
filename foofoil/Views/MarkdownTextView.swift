@@ -30,7 +30,7 @@ private final class MarkdownTaskCheckbox: NSButton {
     }
 }
 
-final class MarkdownNSTextView: NSTextView {
+final class MarkdownNSTextView: FoilTextView {
     var taskSource = ""
     private var taskButtons: [(NSButton, NSRange)] = []
 

@@ -11876,6 +11876,23 @@
         }
       }
     },
+    "Move (ContextMenu)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移动"
+          }
+        }
+      }
+    },
     "Move Navigator to Left Side": {
       "extractionState": "manual",
       "localizations": {

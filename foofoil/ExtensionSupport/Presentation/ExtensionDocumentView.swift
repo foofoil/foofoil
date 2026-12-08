@@ -398,7 +398,7 @@ private struct ExtensionDocumentWebView: NSViewRepresentable {
 
     func makeNSView(context: Context) -> WKWebView {
         let configuration = ExtensionDocumentWebViewFactory.makeConfiguration()
-        let webView = WKWebView(frame: .zero, configuration: configuration)
+        let webView = FoilWebView(frame: .zero, configuration: configuration)
         webView.setValue(false, forKey: "drawsBackground")
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator

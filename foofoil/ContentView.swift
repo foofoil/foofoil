@@ -321,6 +321,17 @@ struct FoilContentView: View {
             }
                 .configuredKeyboardShortcut("view.togglePin")
 
+            if !windowState.isFullScreen {
+                Button {
+                    let controller = (NSApp.delegate as? AppDelegate)?.windowControllers.first {
+                        $0.appState === windowState
+                    }
+                    (controller?.window as? FloatingWindow)?.beginMouseMove()
+                } label: {
+                    Label("Move (ContextMenu)", systemImage: "arrow.up.and.down.and.arrow.left.and.right")
+                }
+            }
+
             if !windowState.isFullScreen && appState.supportsBorderToggle {
                 Toggle(isOn: $appState.showBorder) {
                     Label(NSLocalizedString("Border (ContextMenu)", comment: ""), systemImage: "rectangle")

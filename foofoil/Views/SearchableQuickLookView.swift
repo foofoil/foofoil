@@ -164,7 +164,7 @@ private struct SearchDocumentHTML: NSViewRepresentable {
     func makeNSView(context: Context) -> WKWebView {
         let configuration = ExtensionDocumentWebViewFactory.makeConfiguration()
         WebSearchFrames.install(on: configuration, handler: context.coordinator.frames)
-        let view = WKWebView(frame: .zero, configuration: configuration)
+        let view = FoilWebView(frame: .zero, configuration: configuration)
         context.coordinator.frames.webView = view
         context.coordinator.frames.search = search
         search.resetWebFrames(webView: view)

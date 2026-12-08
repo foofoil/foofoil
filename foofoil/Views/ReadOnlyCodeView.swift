@@ -8,7 +8,7 @@ import AppKit
 import WebKit
 
 /// 只读代码预览的 WebKit 视图：只负责展示与滚动，不承载网页导航、缩放或编辑命令。
-final class CodePreviewWebView: WKWebView {
+final class CodePreviewWebView: FoilWebView {
     /// 上下键滚动正文，与只读文本的单行步进保持一致。
     func scrollContent(by delta: CGFloat) {
         evaluateJavaScript("window.scrollBy(0, \(delta));", completionHandler: nil)

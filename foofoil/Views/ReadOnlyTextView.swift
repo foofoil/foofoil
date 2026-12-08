@@ -8,6 +8,13 @@
 import SwiftUI
 import AppKit
 
+class FoilTextView: NSTextView {
+    override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+        super.willOpenMenu(menu, with: event)
+        (window as? FloatingWindow)?.addMouseMoveMenuItem(to: menu)
+    }
+}
+
 struct ReadOnlyTextView: View {
     let text: String
     let font: NSFont
@@ -73,7 +80,7 @@ struct ReadOnlyTextNSView: NSViewRepresentable, Equatable {
 
         // TextKit 2 按段落绘制布局片段，超长单行软换行后会在滚动时重绘大量屏外文字。
         // 纯文本使用 TextKit 1 的可见行绘制；代码行号栏仍依赖 TextKit 2 的片段定位。
-        let textView = NSTextView(usingTextLayoutManager: codeLineNumbersVisible != nil)
+        let textView = FoilTextView(usingTextLayoutManager: codeLineNumbersVisible != nil)
         textView.frame = NSRect(x: 0, y: 0, width: contentSize.width, height: contentSize.height)
         textView.minSize = NSSize(width: 0.0, height: contentSize.height)
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)

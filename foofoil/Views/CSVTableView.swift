@@ -88,7 +88,7 @@ private struct CSVWebTable: NSViewRepresentable {
     @Environment(\.colorScheme) private var colorScheme
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> WKWebView {
-        let view = WKWebView(frame: .zero, configuration: ExtensionDocumentWebViewFactory.makeConfiguration())
+        let view = FoilWebView(frame: .zero, configuration: ExtensionDocumentWebViewFactory.makeConfiguration())
         view.navigationDelegate = context.coordinator
         context.coordinator.scrollTracker.install(on: view, state: appState, surface: "csv")
         view.setValue(false, forKey: "drawsBackground")

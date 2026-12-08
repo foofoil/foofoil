@@ -236,6 +236,8 @@ struct PDFModeView: NSViewRepresentable {
             pinItem.state = appState.isPinned ? .on : .off
             menu.addItem(pinItem)
 
+            (pdfView?.window as? FloatingWindow)?.addMouseMoveMenuItem(to: menu)
+
             if !appState.isFullScreen {
                 let borderItem = NSMenuItem(
                     title: NSLocalizedString("Border (ContextMenu)", comment: ""),

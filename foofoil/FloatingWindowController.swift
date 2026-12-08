@@ -429,6 +429,7 @@ public class FloatingWindowController: NSWindowController, NSWindowDelegate {
 
     /// ⌘H 前停掉 hover 监听并拆掉目录伴随窗口，避免隐藏后再被 orderFront 拉回来。
     func prepareForApplicationHide() {
+        (window as? FloatingWindow)?.endMouseMove()
         pendingNavigatorPanelHide?.cancel()
         pendingNavigatorPanelHide = nil
         removePinGlowPanel()
@@ -2096,6 +2097,7 @@ public class FloatingWindowController: NSWindowController, NSWindowDelegate {
 
     public func windowWillEnterFullScreen(_ notification: Notification) {
         guard let window else { return }
+        (window as? FloatingWindow)?.endMouseMove()
         isTransitioningFullScreen = true
         pendingFrameSave?.cancel()
         windowedFrameDescriptorBeforeFullScreen = window.frameDescriptor

@@ -8,8 +8,15 @@
 import SwiftUI
 import WebKit
 
+class FoilWebView: WKWebView {
+    override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+        super.willOpenMenu(menu, with: event)
+        (window as? FloatingWindow)?.addMouseMoveMenuItem(to: menu)
+    }
+}
+
 // 保留应用状态引用；网页右键菜单使用 WebKit 原生实现。
-class NonMenuWebView: WKWebView {
+final class NonMenuWebView: FoilWebView {
     static let saveDocumentNotification = Notification.Name("saveWebDocument")
     var appState: AppState?
 }
