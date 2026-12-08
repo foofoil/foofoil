@@ -40,6 +40,9 @@ public class FloatingWindow: NSWindow {
     }
     private var isCommandDragCursorVisible = false
     private var isCommandWindowDragInProgress = false
+    private var isPerformingWindowDrag = false
+    private var isBackgroundWindowDragActive = false
+    private var cursorBeforeWindowMove: NSCursor?
     private(set) var isActivatingForWindowDrag = false
     private var isEdgeResizeCursorVisible = false
     private weak var resizeCursorTrackingView: NSView?
@@ -51,6 +54,20 @@ public class FloatingWindow: NSWindow {
     private var mouseMoveStopButton: Int?
     static let resizeHitThickness: CGFloat = 8
     private static let resizeCornerExtent: CGFloat = 20
+    private static let windowMoveCursor: NSCursor = {
+        let closedHand = NSCursor.closedHand
+        if closedHand.image.isValid { return closedHand }
+        guard let arrows = NSImage(systemSymbolName: "arrow.up.and.down.and.arrow.left.and.right",
+                                   accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 16, weight: .regular)) else {
+            return .crosshair
+        }
+        return NSCursor(image: arrows, hotSpot: NSPoint(x: arrows.size.width / 2, y: arrows.size.height / 2))
+    }()
+
+    private var isMovingWithPointer: Bool {
+        mouseMoveAnchor != nil || isThreeFingerWindowDragActive || isPerformingWindowDrag || isBackgroundWindowDragActive
+    }
 
     public init(contentRect: NSRect, defer deferCreation: Bool) {
         super.init(
@@ -178,17 +195,23 @@ public class FloatingWindow: NSWindow {
         isThreeFingerWindowDragActive = false
         threeFingerWindowDrag.reset(keepingScrollSuppression: keepingScrollSuppression)
         threeFingerCursorAnchor = nil
+        refreshWindowMoveCursor()
     }
 
     public override func close() {
-        endMouseMove()
-        resetWindowDragTouches()
+        endPointerWindowMovement()
         super.close()
     }
 
     public override func orderOut(_ sender: Any?) {
-        endMouseMove()
+        endPointerWindowMovement()
         super.orderOut(sender)
+    }
+
+    func endPointerWindowMovement() {
+        endMouseMove()
+        resetWindowDragTouches()
+        endBackgroundWindowDrag()
     }
 
     private var canMoveWithMouse: Bool {
@@ -212,6 +235,8 @@ public class FloatingWindow: NSWindow {
 
     @objc func beginMouseMove() {
         startMouseMove(at: NSEvent.mouseLocation)
+        // 菜单退出跟踪时可能重置指针，回到窗口事件循环后重新应用。
+        DispatchQueue.main.async { [weak self] in self?.refreshWindowMoveCursor() }
     }
 
     func startMouseMove(at pointer: NSPoint) {
@@ -219,6 +244,7 @@ public class FloatingWindow: NSWindow {
         resetWindowDragTouches()
         // 从菜单关闭时的指针位置算位移，窗口不会跳到鼠标下。
         mouseMoveAnchor = (pointer, frame.origin)
+        refreshWindowMoveCursor()
         let buttons: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         let events = buttons.union(.mouseMoved)
 
@@ -250,6 +276,7 @@ public class FloatingWindow: NSWindow {
                 y: anchor.origin.y + (pointer.y - anchor.pointer.y)
             )
             if origin != frame.origin { setFrameOrigin(origin) }
+            refreshWindowMoveCursor()
             return false
         case .leftMouseDown, .rightMouseDown, .otherMouseDown:
             endMouseMove()
@@ -259,7 +286,7 @@ public class FloatingWindow: NSWindow {
         }
     }
 
-    func endMouseMove() {
+    private func endMouseMove() {
         mouseMoveAnchor = nil
         if let mouseMoveLocalMonitor {
             NSEvent.removeMonitor(mouseMoveLocalMonitor)
@@ -269,6 +296,7 @@ public class FloatingWindow: NSWindow {
             NSEvent.removeMonitor(mouseMoveGlobalMonitor)
             self.mouseMoveGlobalMonitor = nil
         }
+        refreshWindowMoveCursor()
     }
 
     private func finishWindowDragUpdates() {
@@ -289,6 +317,7 @@ public class FloatingWindow: NSWindow {
                 anchor.position, followingWindowFrom: anchor.windowOrigin, to: frame.origin)
             _ = CGWarpMouseCursorPosition(target)
         }
+        refreshWindowMoveCursor()
     }
 
     func handleWindowDragTouches(_ event: NSEvent, in sourceView: NSView) {
@@ -319,6 +348,7 @@ public class FloatingWindow: NSWindow {
             threeFingerCursorAnchor = nil
             if isThreeFingerWindowDragActive {
                 isThreeFingerWindowDragActive = false
+                refreshWindowMoveCursor()
                 (windowController as? FloatingWindowController)?.autoSwapNavigatorSideIfNeeded()
             }
             return
@@ -331,6 +361,7 @@ public class FloatingWindow: NSWindow {
             isThreeFingerWindowDragActive = true
             if !wasDragging {
                 activateForWindowDrag()
+                refreshWindowMoveCursor()
                 pendingThreeFingerOrigin = origin
                 flushPendingWindowDrag()
             } else {
@@ -353,6 +384,41 @@ public class FloatingWindow: NSWindow {
         defer { isActivatingForWindowDrag = false }
         NSApp.activate(ignoringOtherApps: true)
         makeKeyAndOrderFront(nil)
+    }
+
+    func performFoilDrag(with event: NSEvent) {
+        isPerformingWindowDrag = true
+        refreshWindowMoveCursor()
+        defer {
+            isPerformingWindowDrag = false
+            refreshWindowMoveCursor()
+        }
+        performDrag(with: event)
+    }
+
+    func trackBackgroundWindowDrag() {
+        if !isPerformingWindowDrag, mouseMoveAnchor == nil {
+            isBackgroundWindowDragActive = true
+        }
+        refreshWindowMoveCursor()
+    }
+
+    func endBackgroundWindowDrag() {
+        guard isBackgroundWindowDragActive else { return }
+        isBackgroundWindowDragActive = false
+        refreshWindowMoveCursor()
+    }
+
+    func refreshWindowMoveCursor() {
+        let cursor = Self.windowMoveCursor
+        if isMovingWithPointer {
+            if cursorBeforeWindowMove == nil { cursorBeforeWindowMove = NSCursor.current }
+            if NSCursor.current !== cursor { cursor.set() }
+        } else if let previous = cursorBeforeWindowMove {
+            cursorBeforeWindowMove = nil
+            // 指针离开箔后，保留其他视图已经设置的光标。
+            if NSCursor.current === cursor { previous.set() }
+        }
     }
 
     public override func sendEvent(_ event: NSEvent) {
@@ -389,17 +455,21 @@ public class FloatingWindow: NSWindow {
         // 内容视图可能在 mouseMoved/Entered 中设置文本光标；派发结束后再恢复边缘光标。
         // 子视图的 mouseExited 不代表离开窗口，始终按当前指针位置重新判断。
         defer {
-            switch event.type {
-            case .mouseEntered, .mouseMoved, .mouseExited, .cursorUpdate, .flagsChanged:
-                if !modifiers.contains(.command) {
-                    let point = convertPoint(fromScreen: NSEvent.mouseLocation)
-                    if !updateEdgeResizeCursor(at: point),
-                       let state = (windowController as? FloatingWindowController)?.appState {
-                        state.readingState.contentSearch.cursor(at: point, in: self)?.set()
+            if isMovingWithPointer {
+                refreshWindowMoveCursor()
+            } else {
+                switch event.type {
+                case .mouseEntered, .mouseMoved, .mouseExited, .cursorUpdate, .flagsChanged:
+                    if !modifiers.contains(.command) {
+                        let point = convertPoint(fromScreen: NSEvent.mouseLocation)
+                        if !updateEdgeResizeCursor(at: point),
+                           let state = (windowController as? FloatingWindowController)?.appState {
+                            state.readingState.contentSearch.cursor(at: point, in: self)?.set()
+                        }
                     }
+                default:
+                    break
                 }
-            default:
-                break
             }
         }
 
@@ -455,7 +525,8 @@ public class FloatingWindow: NSWindow {
             updateCommandDragCursor(isCommandPressed: true)
             isCommandWindowDragInProgress = true
             activateForWindowDrag()
-            performDrag(with: event)
+            performFoilDrag(with: event)
+            updateCommandDragCursor(isCommandPressed: NSEvent.modifierFlags.contains(.command))
             return
         }
 
@@ -774,6 +845,7 @@ public class FloatingWindow: NSWindow {
     }
 
     private func updateEdgeResizeCursor(at point: NSPoint) -> Bool {
+        guard !isMovingWithPointer else { return false }
         guard let edges = resizeEdges(at: point) else {
             resetEdgeResizeCursor()
             return false
@@ -787,7 +859,7 @@ public class FloatingWindow: NSWindow {
     private func resetEdgeResizeCursor() {
         guard isEdgeResizeCursorVisible else { return }
         isEdgeResizeCursorVisible = false
-        if !isCommandDragCursorVisible {
+        if !isCommandDragCursorVisible, !isMovingWithPointer {
             NSCursor.arrow.set()
         }
     }

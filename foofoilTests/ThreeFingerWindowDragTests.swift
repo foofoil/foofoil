@@ -130,6 +130,7 @@ struct SidebarThreeFingerWindowDragTests {
     private final class DragWindow: FloatingWindow {
         var activationRequests = 0
         var wasActivatedWhenDragStarted = false
+        var cursorWhenDragStarted: NSCursor?
         var onActivation: (() -> Void)?
         var originUpdates = 0
 
@@ -146,6 +147,7 @@ struct SidebarThreeFingerWindowDragTests {
 
         override func performDrag(with event: NSEvent) {
             wasActivatedWhenDragStarted = activationRequests > 0
+            cursorWhenDragStarted = NSCursor.current
         }
     }
 
@@ -172,6 +174,7 @@ struct SidebarThreeFingerWindowDragTests {
         }
         #expect(target.wasActivatedWhenDragStarted)
         #expect(target.activationRequests == 1)
+        #expect(target.cursorWhenDragStarted === NSCursor.closedHand)
     }
 
     @Test(arguments: [false, true]) func threeFingerDragActivatesTargetOnFirstMovement(fromSidebar: Bool) throws {
@@ -203,10 +206,13 @@ struct SidebarThreeFingerWindowDragTests {
         target.handleWindowDragContacts(contacts(3))
         #expect(target.activationRequests == 1)
         #expect(target.frame.origin == NSPoint(x: origin.x + 15, y: origin.y))
+        #expect(NSCursor.current === NSCursor.closedHand)
         target.handleWindowDragContacts(contacts(6))
         target.flushPendingWindowDrag()
         #expect(target.frame.origin == NSPoint(x: origin.x + 30, y: origin.y))
         #expect(target.activationRequests == 1)
+        target.handleWindowDragContacts([])
+        #expect(NSCursor.current !== NSCursor.closedHand)
     }
 
     @Test func touchBurstsCommitLatestPositionAndLiftFlushesFinalMovement() {

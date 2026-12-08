@@ -26,6 +26,7 @@ final class NavigatorPanel: NSWindow {
     }
 
     override func sendEvent(_ event: NSEvent) {
+        defer { (parent as? FloatingWindow)?.refreshWindowMoveCursor() }
         if (parent as? FloatingWindow)?.handleIncognitoShortcut(event) == true { return }
         if let foil = parent as? FloatingWindow {
             // 三指移箔期间不让侧栏列表同时滚动；普通双指滚动仍按原路径派发。
@@ -136,7 +137,11 @@ final class NavigatorPanel: NSWindow {
             clickCount: event.clickCount,
             pressure: event.pressure
         ) else { return }
-        parent.performDrag(with: dragEvent)
+        if let foil = parent as? FloatingWindow {
+            foil.performFoilDrag(with: dragEvent)
+        } else {
+            parent.performDrag(with: dragEvent)
+        }
     }
 }
 

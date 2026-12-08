@@ -11,8 +11,12 @@ final class FoilQuickLookPreviewView: QLPreviewView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        if dragsWindow { window?.performDrag(with: event) }
-        else { super.mouseDown(with: event) }
+        guard dragsWindow else { super.mouseDown(with: event); return }
+        if let foil = window as? FloatingWindow {
+            foil.performFoilDrag(with: event)
+        } else {
+            window?.performDrag(with: event)
+        }
     }
 }
 

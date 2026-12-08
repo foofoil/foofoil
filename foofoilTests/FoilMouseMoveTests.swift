@@ -8,20 +8,37 @@ struct FoilMouseMoveTests {
     @Test(arguments: [NSEvent.EventType.leftMouseDown, .rightMouseDown, .otherMouseDown])
     func windowFollowsMouseUntilButtonIsPressed(button: NSEvent.EventType) throws {
         let window = try makeWindow()
-        defer { window.close() }
+        let previousCursor = NSCursor.current
+        defer { window.close(); previousCursor.set() }
+        NSCursor.iBeam.set()
         let initialFrame = window.frame
         let pointer = NSPoint(x: initialFrame.maxX + 20, y: initialFrame.midY)
         window.startMouseMove(at: pointer)
         #expect(window.frame == initialFrame)
+        #expect(NSCursor.current === NSCursor.closedHand)
 
         let nextPointer = NSPoint(x: pointer.x + 80, y: pointer.y - 40)
+        NSCursor.arrow.set()
         #expect(!window.handleMouseMoveEvent(.mouseMoved, at: nextPointer))
+        #expect(NSCursor.current === NSCursor.closedHand)
         let movedFrame = initialFrame.offsetBy(dx: 80, dy: -40)
         #expect(window.frame == movedFrame)
 
         #expect(window.handleMouseMoveEvent(button, at: nextPointer))
+        #expect(NSCursor.current === NSCursor.iBeam)
         #expect(!window.handleMouseMoveEvent(.mouseMoved, at: pointer))
         #expect(window.frame == movedFrame)
+    }
+
+    @Test func nativeBackgroundDragRestoresPreviousCursor() throws {
+        let window = try makeWindow()
+        let previousCursor = NSCursor.current
+        defer { window.close(); previousCursor.set() }
+        NSCursor.arrow.set()
+        window.trackBackgroundWindowDrag()
+        #expect(NSCursor.current === NSCursor.closedHand)
+        window.endBackgroundWindowDrag()
+        #expect(NSCursor.current === NSCursor.arrow)
     }
 
     @Test func hidingWindowStopsMoveAndDisablesMenuEntry() throws {

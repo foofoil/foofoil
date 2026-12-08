@@ -429,7 +429,7 @@ public class FloatingWindowController: NSWindowController, NSWindowDelegate {
 
     /// ⌘H 前停掉 hover 监听并拆掉目录伴随窗口，避免隐藏后再被 orderFront 拉回来。
     func prepareForApplicationHide() {
-        (window as? FloatingWindow)?.endMouseMove()
+        (window as? FloatingWindow)?.endPointerWindowMovement()
         pendingNavigatorPanelHide?.cancel()
         pendingNavigatorPanelHide = nil
         removePinGlowPanel()
@@ -2097,7 +2097,7 @@ public class FloatingWindowController: NSWindowController, NSWindowDelegate {
 
     public func windowWillEnterFullScreen(_ notification: Notification) {
         guard let window else { return }
-        (window as? FloatingWindow)?.endMouseMove()
+        (window as? FloatingWindow)?.endPointerWindowMovement()
         isTransitioningFullScreen = true
         pendingFrameSave?.cancel()
         windowedFrameDescriptorBeforeFullScreen = window.frameDescriptor
@@ -2264,17 +2264,21 @@ public class FloatingWindowController: NSWindowController, NSWindowDelegate {
         scheduleWindowFrameSave()
     }
 
+    public func windowWillMove(_ notification: Notification) {
+        trackMouseDragUntilRelease()
+    }
+
     public func windowDidMove(_ notification: Notification) {
-        if !isLiveResizing, (window as? FloatingWindow)?.isThreeFingerWindowDragActive != true,
-           NSEvent.pressedMouseButtons & 1 != 0 {
-            deferNavigatorSwapUntilMouseRelease()
-        }
+        trackMouseDragUntilRelease()
         if !appState.isFullScreen, let window { navigatorPanelController.updateFrame(relativeTo: window) }
         autoSwapNavigatorSideIfNeeded()
         scheduleWindowFrameSave()
     }
 
-    private func deferNavigatorSwapUntilMouseRelease() {
+    private func trackMouseDragUntilRelease() {
+        guard !isLiveResizing, !usesFullScreenFrame, let foil = window as? FloatingWindow,
+              !foil.isThreeFingerWindowDragActive, NSEvent.pressedMouseButtons & 1 != 0 else { return }
+        foil.trackBackgroundWindowDrag()
         guard navigatorMouseDragTimer == nil else { return }
         // AppKit 和 SwiftUI 的原生移窗手势可能消费 mouseUp，静止在屏幕边缘时也要等到松手。
         let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] timer in
@@ -2282,6 +2286,7 @@ public class FloatingWindowController: NSWindowController, NSWindowDelegate {
             timer.invalidate()
             MainActor.assumeIsolated {
                 self?.navigatorMouseDragTimer = nil
+                (self?.window as? FloatingWindow)?.endBackgroundWindowDrag()
                 self?.autoSwapNavigatorSideIfNeeded()
             }
         }
