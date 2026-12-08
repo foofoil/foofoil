@@ -10,6 +10,7 @@ import WebKit
 
 // 保留应用状态引用；网页右键菜单使用 WebKit 原生实现。
 class NonMenuWebView: WKWebView {
+    static let saveDocumentNotification = Notification.Name("saveWebDocument")
     var appState: AppState?
 }
 
@@ -137,7 +138,8 @@ struct WebView: NSViewRepresentable {
         private var reloadNotificationToken: Any?
         private var captureNotificationToken: Any?
         private var saveSnapshotNotificationToken: Any?
-        private var saveArchiveNotificationToken: Any?
+        private var saveDocumentNotificationToken: Any?
+        private var documentRevision = 0
 
         init(_ parent: WebView) {
             self.parent = parent
@@ -243,19 +245,26 @@ struct WebView: NSViewRepresentable {
                 }
             }
 
-            saveArchiveNotificationToken = NotificationCenter.default.addObserver(
-                forName: Notification.Name("saveWebArchive_\(parent.appState.id.uuidString)"),
-                object: nil, queue: .main
-            ) { [weak webView, weak self] _ in
-                guard let webView, let self else { return }
-                let name = self.parent.appState.originalImageName ?? webView.title
-                webView.createWebArchiveData { result in
-                    guard let delegate = NSApp.delegate as? AppDelegate else { return }
-                    switch result {
-                    case .success(let data): delegate.presentContentSavePanel(.archive(data), name: name)
-                    case .failure(let error): delegate.showSaveErrorAlert(error)
-                    }
+            saveDocumentNotificationToken = NotificationCenter.default.addObserver(
+                forName: NonMenuWebView.saveDocumentNotification, object: nil, queue: .main
+            ) { [weak webView, weak self] notification in
+                guard let self, let state = notification.object as? AppState, state === self.parent.appState,
+                      let delegate = NSApp.delegate as? AppDelegate else { return }
+                guard let webView, let url = webView.url, !webView.isLoading, self.parent.loadError == nil else {
+                    delegate.showSaveErrorAlert(ContentPDFExportError.cannotRender)
+                    return
                 }
+                let revision = self.documentRevision
+                let sourceID = state.id
+                let name = self.parent.appState.originalImageName ?? webView.title
+                delegate.presentContentSavePanel(.webArchive, name: name, pdfSource: .web { [weak webView, weak self] in
+                    // 保存面板打开后，若原页面已换页或关闭，停止导出。
+                    guard let webView, let self, webView.window != nil, webView.url == url,
+                          !webView.isLoading, self.documentRevision == revision, self.parent.appState.id == sourceID else {
+                        throw ContentPDFExportError.sourceChanged
+                    }
+                    return webView
+                })
             }
 
             // 监听特定窗口的“另存为截图并闪白”通知
@@ -291,6 +300,7 @@ struct WebView: NSViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            documentRevision &+= 1
             parent.appState.agentWebLoadFinished = false
             parent.appState.agentLoadError = nil
             scrollTracker.beginLoading()
@@ -456,7 +466,7 @@ struct WebView: NSViewRepresentable {
             if let token = captureNotificationToken {
                 NotificationCenter.default.removeObserver(token)
             }
-            if let token = saveArchiveNotificationToken {
+            if let token = saveDocumentNotificationToken {
                 NotificationCenter.default.removeObserver(token)
             }
             if let token = saveSnapshotNotificationToken {

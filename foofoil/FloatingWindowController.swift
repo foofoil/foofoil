@@ -245,6 +245,7 @@ public class FloatingWindowController: NSWindowController, NSWindowDelegate {
     private var isRestoringFrame = false
     private var isLiveResizing = false
     private var pendingFrameSave: DispatchWorkItem?
+    private var navigatorMouseDragTimer: Timer?
     private var pendingZoomCommit: DispatchWorkItem?
     private var currentImageSize: NSSize? // 缓存当前加载的图片原始尺寸
     private var currentMediaSize: NSSize? // 缓存视频原始尺寸或音频封面/默认卡片尺寸
@@ -2262,9 +2263,28 @@ public class FloatingWindowController: NSWindowController, NSWindowDelegate {
     }
 
     public func windowDidMove(_ notification: Notification) {
+        if !isLiveResizing, (window as? FloatingWindow)?.isThreeFingerWindowDragActive != true,
+           NSEvent.pressedMouseButtons & 1 != 0 {
+            deferNavigatorSwapUntilMouseRelease()
+        }
         if !appState.isFullScreen, let window { navigatorPanelController.updateFrame(relativeTo: window) }
         autoSwapNavigatorSideIfNeeded()
         scheduleWindowFrameSave()
+    }
+
+    private func deferNavigatorSwapUntilMouseRelease() {
+        guard navigatorMouseDragTimer == nil else { return }
+        // AppKit 和 SwiftUI 的原生移窗手势可能消费 mouseUp，静止在屏幕边缘时也要等到松手。
+        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] timer in
+            guard NSEvent.pressedMouseButtons & 1 == 0 else { return }
+            timer.invalidate()
+            MainActor.assumeIsolated {
+                self?.navigatorMouseDragTimer = nil
+                self?.autoSwapNavigatorSideIfNeeded()
+            }
+        }
+        navigatorMouseDragTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     /// 根据主窗口推导挂靠位置，不读取可能被 AppKit 移动或尚未同步的子窗口 frame。
@@ -2272,9 +2292,11 @@ public class FloatingWindowController: NSWindowController, NSWindowDelegate {
     func autoSwapNavigatorSideIfNeeded() {
         guard !appState.isFullScreen,
               !isTransitioningFullScreen,
+              navigatorMouseDragTimer == nil,
               !appState.navigatorContributions.isEmpty,
               appState.navigatorPanelVisibilityMode != .hidden,
-              let window, let screen = window.screen else { return }
+              let window, (window as? FloatingWindow)?.isThreeFingerWindowDragActive != true,
+              let screen = window.screen else { return }
         let width = CGFloat(NavigatorPanelMetrics.clampWidth(appState.navigatorPanelWidth))
         let gap = CGFloat(NavigatorPanelMetrics.attachmentGap)
         let x = appState.navigatorPanelSide == .left
@@ -2299,6 +2321,8 @@ public class FloatingWindowController: NSWindowController, NSWindowDelegate {
     }
 
     public func windowWillClose(_ notification: Notification) {
+        navigatorMouseDragTimer?.invalidate()
+        navigatorMouseDragTimer = nil
         removePointerScrollMonitor()
         pendingBlankCloseCancellable = nil
         appState.readingState.cameraController?.stop()

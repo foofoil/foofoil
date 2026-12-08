@@ -155,11 +155,12 @@ extension AppDelegate {
         guard let state = activeAppState, let content = state.contentSavePayload else { return }
         if case .webArchive = content {
             NotificationCenter.default.post(
-                name: Notification.Name("saveWebArchive_\(state.id.uuidString)"), object: nil)
+                name: NonMenuWebView.saveDocumentNotification, object: state)
         } else {
             presentContentSavePanel(content,
                 name: state.contentSaveName,
-                title: state.saveAsTitle)
+                title: state.saveAsTitle,
+                pdfSource: state.pdfSaveSource(for: content))
         }
     }
 

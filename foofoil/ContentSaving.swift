@@ -4,6 +4,7 @@ import ScreenCaptureKit
 import QuartzCore
 import UniformTypeIdentifiers
 import ImageIO
+import WebKit
 import FoofoilExtensionKit
 
 /// 每次保存默认 HEIC，扩展名与编码器始终由同一选项决定。
@@ -101,32 +102,87 @@ nonisolated enum ContentImageFormat: String, CaseIterable, Sendable {
     }
 }
 
-/// Markdown 保存仍默认源格式；选择 HTML 时生成独立的 UTF-8 文档。
-@MainActor final class ContentMarkdownSaveOptions: NSObject {
-    private weak var panel: NSSavePanel?
-    let selector = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 230, height: 30), pullsDown: false)
-    var savesHTML: Bool { selector.indexOfSelectedItem == 1 }
+nonisolated enum ContentDocumentFormat: String {
+    case markdown = "md"
+    case html, webarchive, epub, pdf
 
-    init(panel: NSSavePanel) {
+    var title: String {
+        switch self {
+        case .markdown: NSLocalizedString("Markdown (.md)", comment: "")
+        case .html: NSLocalizedString("HTML (.html)", comment: "")
+        case .webarchive: NSLocalizedString("Web Archive (.webarchive)", comment: "")
+        case .epub: NSLocalizedString("EPUB (.epub)", comment: "")
+        case .pdf: NSLocalizedString("PDF (.pdf)", comment: "")
+        }
+    }
+
+    var contentType: UTType {
+        switch self {
+        case .html: .html
+        case .pdf: .pdf
+        case .epub: .epub
+        case .markdown: UTType(filenameExtension: rawValue) ?? .plainText
+        case .webarchive: UTType(filenameExtension: rawValue) ?? .data
+        }
+    }
+}
+
+@MainActor final class ContentDocumentSaveOptions: NSObject {
+    private weak var panel: NSSavePanel?
+    private let formats: [ContentDocumentFormat]
+    private var previousExtension: String
+    let selector = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 230, height: 30), pullsDown: false)
+    private let scopeSelector = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let scopeRow = NSStackView()
+    var format: ContentDocumentFormat { formats[selector.indexOfSelectedItem] }
+    var savesCurrentChapter: Bool { format == .pdf && scopeSelector.indexOfSelectedItem == 1 }
+
+    init(panel: NSSavePanel, formats: [ContentDocumentFormat], allowsChapterScope: Bool = false) {
         self.panel = panel
+        self.formats = formats
+        previousExtension = (panel.nameFieldStringValue as NSString).pathExtension
         super.init()
-        selector.addItems(withTitles: ["Markdown (.md)", "HTML (.html)"])
+        selector.addItems(withTitles: formats.map(\.title))
         selector.setAccessibilityLabel(NSLocalizedString("Document Format", comment: ""))
         selector.target = self
         selector.action = #selector(formatChanged)
-        let row = NSStackView(views: [NSTextField(labelWithString: NSLocalizedString("Document Format", comment: "")), selector])
-        row.spacing = 8
-        row.edgeInsets = NSEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
-        row.frame = NSRect(x: 0, y: 0, width: 380, height: 64)
-        panel.accessoryView = row
+        let formatRow = NSStackView(views: [
+            NSTextField(labelWithString: NSLocalizedString("Document Format", comment: "")), selector
+        ])
+        formatRow.spacing = 8
+        var rows = [formatRow]
+        if allowsChapterScope {
+            let scope = NSLocalizedString("PDF Export Scope", comment: "")
+            scopeSelector.addItems(withTitles: [
+                NSLocalizedString("Entire Book", comment: ""),
+                NSLocalizedString("Current Chapter", comment: "")
+            ])
+            scopeSelector.setAccessibilityLabel(scope)
+            scopeRow.addArrangedSubview(NSTextField(labelWithString: scope))
+            scopeRow.addArrangedSubview(scopeSelector)
+            scopeRow.isHidden = true
+            rows.append(scopeRow)
+        }
+        let accessory = NSStackView(views: rows)
+        accessory.orientation = .vertical
+        accessory.alignment = .leading
+        accessory.spacing = 8
+        accessory.edgeInsets = NSEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
+        accessory.frame = NSRect(x: 0, y: 0, width: 380, height: allowsChapterScope ? 94 : 64)
+        panel.accessoryView = accessory
         panel.allowsOtherFileTypes = false
     }
 
     @objc func formatChanged() {
         guard let panel else { return }
-        let stem = (panel.nameFieldStringValue as NSString).deletingPathExtension
-        panel.allowedContentTypes = [savesHTML ? .html : UTType(filenameExtension: "md") ?? .plainText]
-        panel.nameFieldStringValue = stem + (savesHTML ? ".html" : ".md")
+        let name = panel.nameFieldStringValue as NSString
+        let ext = name.pathExtension.lowercased()
+        let stem = ext == previousExtension.lowercased() || formats.contains(where: { $0.rawValue == ext })
+            ? name.deletingPathExtension : name as String
+        previousExtension = format.rawValue
+        panel.allowedContentTypes = [format.contentType]
+        panel.nameFieldStringValue = stem + "." + previousExtension
+        scopeRow.isHidden = format != .pdf
     }
 
     /// 无原文件名时沿用正文标题提取规则，过滤路径字符并限制长度。
@@ -144,12 +200,19 @@ nonisolated enum ContentImageFormat: String, CaseIterable, Sendable {
     }
 
     nonisolated static func html(_ markdown: String) -> String {
-        """
+        htmlDocument(body: AppState.cmarkToHTML(markdown))
+    }
+
+    nonisolated static func htmlDocument(body: String, forPrint: Bool = false) -> String {
+        let printStyle = forPrint ? """
+        <style>:root{color-scheme:light}body{max-width:none;margin:0;padding:0}pre{white-space:pre-wrap;overflow:visible}table{width:100%;table-layout:fixed}thead{display:table-header-group}img,svg{max-width:100%;max-height:700px;object-fit:contain}h1,h2,h3,h4{break-after:avoid}</style>
+        """ : ""
+        return """
         <!doctype html>
         <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
         <style>:root{color-scheme:light dark}body{font:16px -apple-system,BlinkMacSystemFont,sans-serif;line-height:1.6;max-width:900px;margin:auto;padding:32px;overflow-wrap:anywhere}pre{padding:16px;overflow:auto;border:1px solid GrayText;border-radius:8px}code{font-family:ui-monospace,monospace}table{border-collapse:collapse}th,td{border:1px solid GrayText;padding:6px 12px}img{max-width:100%}blockquote{border-left:3px solid GrayText;margin-left:0;padding-left:16px}</style>
-        </head><body>
-        \(AppState.cmarkToHTML(markdown))
+        \(printStyle)</head><body>
+        \(body)
         </body></html>
         """
     }
@@ -305,7 +368,10 @@ extension AppDelegate {
             }
         }
     }
-    func presentContentSavePanel(_ content: ContentSavePayload, name: String?, title: String = NSLocalizedString("Save As...", comment: "")) {
+    func presentContentSavePanel(
+        _ content: ContentSavePayload, name: String?, title: String = NSLocalizedString("Save As...", comment: ""),
+        pdfSource: ContentPDFSource? = nil
+    ) {
         let panel = NSSavePanel()
         panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
         panel.title = title
@@ -315,7 +381,7 @@ extension AppDelegate {
         case .file(let source): panel.nameFieldStringValue = name ?? source.lastPathComponent
         case .text(let text, let markdown):
             panel.nameFieldStringValue = markdown
-                ? ContentMarkdownSaveOptions.defaultFileName(for: text, originalName: name)
+                ? ContentDocumentSaveOptions.defaultFileName(for: text, originalName: name)
                 : name ?? "Untitled.txt"
             // JSON 等文本文件不属于 plainText，按原扩展名限制类型，避免面板强行改成 .txt。
             if let name, let type = UTType(filenameExtension: (name as NSString).pathExtension) {
@@ -324,21 +390,47 @@ extension AppDelegate {
         case .archive, .webArchive:
             panel.nameFieldStringValue = ((name ?? "Untitled") as NSString).deletingPathExtension + ".webarchive"
         }
-        let markdownOptions: ContentMarkdownSaveOptions?
-        if case .text(_, markdown: true) = content {
-            markdownOptions = ContentMarkdownSaveOptions(panel: panel)
-        } else { markdownOptions = nil }
+        let formats: [ContentDocumentFormat]
+        switch content {
+        case .text(_, markdown: true): formats = pdfSource == nil ? [.markdown, .html] : [.markdown, .html, .pdf]
+        case .webArchive: formats = pdfSource == nil ? [] : [.webarchive, .pdf]
+        case .file where pdfSource != nil: formats = [.epub, .pdf]
+        default: formats = []
+        }
+        let options = formats.isEmpty ? nil : ContentDocumentSaveOptions(
+            panel: panel, formats: formats, allowsChapterScope: pdfSource?.allowsChapterScope == true
+        )
         panel.begin { [weak self] response in
             guard response == .OK, let destination = panel.url else { return }
-            let savesHTML = markdownOptions?.savesHTML == true
+            let format = options?.format
+            let currentChapter = options?.savesCurrentChapter == true
             let accessed = destination.startAccessingSecurityScopedResource()
             Task { @MainActor in
                 defer { if accessed { destination.stopAccessingSecurityScopedResource() } }
                 do {
+                    if format == .pdf, let pdfSource {
+                        try await ContentPDFExport.write(pdfSource, currentChapter: currentChapter, to: destination)
+                        return
+                    }
+                    let payload: ContentSavePayload
+                    switch content {
+                    case .webArchive:
+                        guard case .web(let page) = pdfSource else { throw CocoaError(.fileReadUnknown) }
+                        let view = try page()
+                        let data: Data = try await withCheckedThrowingContinuation { continuation in
+                            view.createWebArchiveData { continuation.resume(with: $0) }
+                        }
+                        _ = try page()
+                        payload = .archive(data)
+                    case .text(let markdown, _) where format == .html:
+                        payload = await Task.detached(priority: .userInitiated) {
+                            ContentSavePayload.text(ContentDocumentSaveOptions.html(markdown), markdown: false)
+                        }.value
+                    default:
+                        payload = content
+                    }
                     try await Task.detached(priority: .userInitiated) {
-                        if savesHTML, case .text(let markdown, _) = content {
-                            try ContentMarkdownSaveOptions.html(markdown).write(to: destination, atomically: true, encoding: .utf8)
-                        } else { try content.write(to: destination) }
+                        try payload.write(to: destination)
                     }.value
                 } catch { self?.showSaveErrorAlert(error) }
             }

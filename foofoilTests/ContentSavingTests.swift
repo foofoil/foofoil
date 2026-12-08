@@ -5,6 +5,7 @@ import FoofoilExtensionKit
 import QuickLookUI
 import WebKit
 import ImageIO
+import PDFKit
 @testable import foofoil
 
 @Suite(.sharedApplicationState, .serialized) @MainActor
@@ -18,7 +19,7 @@ struct ContentSavingTests {
         guard case .text(let text, markdown: true) = state.contentSavePayload else {
             Issue.record("Missing Markdown payload"); return
         }
-        #expect(ContentMarkdownSaveOptions.defaultFileName(for: text, originalName: state.contentSaveName) == "附件指令功能.md")
+        #expect(ContentDocumentSaveOptions.defaultFileName(for: text, originalName: state.contentSaveName) == "附件指令功能.md")
         state.originalImageName = "自定义名称.md"
         #expect(state.contentSaveName == "自定义名称.md")
         state.textURL = URL(fileURLWithPath: "/tmp/original.md")
@@ -27,34 +28,74 @@ struct ContentSavingTests {
     }
 
     @Test func markdownDefaultFileNameUsesContentWithoutOriginalName() {
-        #expect(ContentMarkdownSaveOptions.defaultFileName(for: "# 新标题", originalName: "original.md") == "original.md")
-        #expect(ContentMarkdownSaveOptions.defaultFileName(for: "开场白\n\n## **项目计划**", originalName: nil) == "项目计划.md")
-        #expect(ContentMarkdownSaveOptions.defaultFileName(for: "```\n# code\n```\n# 正文", originalName: nil) == "正文.md")
-        #expect(ContentMarkdownSaveOptions.defaultFileName(for: "第一行内容\n第二行", originalName: "  ") == "第一行内容.md")
-        #expect(ContentMarkdownSaveOptions.defaultFileName(for: "# 路径/名称:测试", originalName: nil) == "路径 名称 测试.md")
-        #expect(ContentMarkdownSaveOptions.defaultFileName(for: "# ...", originalName: nil) == "Untitled.md")
-        #expect(ContentMarkdownSaveOptions.defaultFileName(for: " \n", originalName: nil) == "Untitled.md")
-        #expect(ContentMarkdownSaveOptions.defaultFileName(for: "# " + String(repeating: "长", count: 100), originalName: nil) == String(repeating: "长", count: 80) + ".md")
+        #expect(ContentDocumentSaveOptions.defaultFileName(for: "# 新标题", originalName: "original.md") == "original.md")
+        #expect(ContentDocumentSaveOptions.defaultFileName(for: "开场白\n\n## **项目计划**", originalName: nil) == "项目计划.md")
+        #expect(ContentDocumentSaveOptions.defaultFileName(for: "```\n# code\n```\n# 正文", originalName: nil) == "正文.md")
+        #expect(ContentDocumentSaveOptions.defaultFileName(for: "第一行内容\n第二行", originalName: "  ") == "第一行内容.md")
+        #expect(ContentDocumentSaveOptions.defaultFileName(for: "# 路径/名称:测试", originalName: nil) == "路径 名称 测试.md")
+        #expect(ContentDocumentSaveOptions.defaultFileName(for: "# ...", originalName: nil) == "Untitled.md")
+        #expect(ContentDocumentSaveOptions.defaultFileName(for: " \n", originalName: nil) == "Untitled.md")
+        #expect(ContentDocumentSaveOptions.defaultFileName(for: "# " + String(repeating: "长", count: 100), originalName: nil) == String(repeating: "长", count: 80) + ".md")
     }
 
     @Test func markdownSaveFormatAndHTMLDocument() {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "Chapter.md"
-        let options = ContentMarkdownSaveOptions(panel: panel)
-        #expect(!options.savesHTML)
+        let options = ContentDocumentSaveOptions(panel: panel, formats: [.markdown, .html, .pdf])
+        #expect(options.format == .markdown)
         options.selector.selectItem(at: 1)
         options.formatChanged()
         #expect(panel.nameFieldStringValue == "Chapter.html")
         #expect(panel.allowedContentTypes == [.html])
-        let html = ContentMarkdownSaveOptions.html("# 标题\n\n**Bold**\n\n- [x] Done\n\n<script>alert(1)</script>")
+        let html = ContentDocumentSaveOptions.html("# 标题\n\n**Bold**\n\n- [x] Done\n\n<script>alert(1)</script>")
         #expect(html.contains("<meta charset=\"utf-8\">"))
         #expect(html.contains("<h1>标题</h1>"))
         #expect(html.contains("<strong>Bold</strong>"))
         #expect(html.contains("checkbox"))
         #expect(!html.contains("<script>"))
+        options.selector.selectItem(at: 2)
+        options.formatChanged()
+        #expect(panel.nameFieldStringValue == "Chapter.pdf")
+        #expect(panel.allowedContentTypes == [.pdf])
         options.selector.selectItem(at: 0)
         options.formatChanged()
         #expect(panel.nameFieldStringValue == "Chapter.md")
+    }
+
+    @Test func markdownPDFPaginatesAndPreservesTextThroughLastPage() async throws {
+        let destination = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".pdf")
+        defer { try? FileManager.default.removeItem(at: destination) }
+        let paragraphs = (1...110).map { "Paragraph \($0) with searchable words." }
+        let markdown = (["# First page sentinel"] + paragraphs + ["Last page sentinel"]).joined(separator: "\n\n")
+        try await ContentPDFExport.write(.markdown(markdown, baseURL: nil), currentChapter: false, to: destination)
+        let pdf = try #require(PDFDocument(url: destination))
+        #expect(pdf.pageCount > 1)
+        let first = try #require(pdf.page(at: 0))
+        #expect(first.string?.contains("First page sentinel") == true)
+        let paper = first.bounds(for: .mediaBox)
+        #expect(abs(paper.width - 595) < 2)
+        #expect(abs(paper.height - 842) < 2)
+        #expect(pdf.page(at: pdf.pageCount - 1)?.string?.contains("Last page sentinel") == true)
+    }
+
+    @Test func webAndEPUBSaveOptionsKeepTheirOriginalDefaults() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "Volume.2.epub"
+        let options = ContentDocumentSaveOptions(panel: panel, formats: [.epub, .pdf], allowsChapterScope: true)
+        #expect(options.format == .epub)
+        options.selector.selectItem(at: 1)
+        options.formatChanged()
+        #expect(panel.nameFieldStringValue == "Volume.2.pdf")
+        #expect(!options.savesCurrentChapter)
+
+        let webPanel = NSSavePanel()
+        webPanel.nameFieldStringValue = "Article.webarchive"
+        let webOptions = ContentDocumentSaveOptions(panel: webPanel, formats: [.webarchive, .pdf])
+        #expect(webOptions.format == .webarchive)
+        webOptions.selector.selectItem(at: 1)
+        webOptions.formatChanged()
+        #expect(webPanel.nameFieldStringValue == "Article.pdf")
+        #expect(webPanel.allowedContentTypes == [.pdf])
     }
 
     @Test func clipboardSaveAsUsesImageExportWithoutSourceFile() throws {

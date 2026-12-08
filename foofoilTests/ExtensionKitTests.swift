@@ -650,6 +650,51 @@ struct ExtensionKitTests {
         controller.close()
     }
 
+    @Test(arguments: [false, true])
+    func navigatorAutoSwapUsesFinalThreeFingerDragPosition(releaseAtEdge: Bool) throws {
+        let savedSide = SettingsStore.shared.navigatorPanelSide
+        let savedCursor = CGEvent(source: nil)?.location
+        let state = AppState()
+        state.builtInNavigatorContributions = [
+            NavigatorContribution(id: "builtin.drag-test", titleLocalizationKey: "Navigator", style: .flat,
+                                  items: [NavigatorItem(id: "one", title: "One")])
+        ]
+        state.navigatorPanelVisibilityMode = .always
+        state.navigatorPanelSide = .right
+        state.navigatorPanelWidth = 200
+        let controller = FloatingWindowController(appState: state)
+        defer {
+            controller.close()
+            SettingsStore.shared.navigatorPanelSide = savedSide
+            if let savedCursor { CGWarpMouseCursorPosition(savedCursor) }
+        }
+        let window = try #require(controller.window as? FloatingWindow)
+        let screen = try #require(window.screen ?? NSScreen.main).visibleFrame
+        window.setFrame(NSRect(x: screen.midX - 150, y: screen.midY - 100, width: 300, height: 200), display: false)
+        controller.showWindow(nil)
+        controller.restoreAfterApplicationUnhide()
+        let startX = window.frame.minX
+        let edgeX = screen.maxX - window.frame.width - 10
+        let panel = try #require(window.childWindows?.first as? NavigatorPanel)
+
+        func contacts(_ x: CGFloat) -> [ThreeFingerWindowDrag.Contact] {
+            (1...3).map { .init(identity: $0, position: NSPoint(x: (x - startX) / 5, y: 0)) }
+        }
+        window.handleWindowDragContacts(contacts(startX))
+        window.handleWindowDragContacts(contacts(edgeX))
+        controller.windowDidMove(Notification(name: NSWindow.didMoveNotification, object: window))
+        #expect(abs(window.frame.minX - edgeX) < 1)
+        #expect(state.navigatorPanelSide == .right)
+        #expect(panel.frame.minX >= window.frame.maxX)
+
+        let finalX = releaseAtEdge ? edgeX + 5 : startX
+        window.handleWindowDragContacts(contacts(finalX))
+        window.handleWindowDragContacts([])
+        #expect(abs(window.frame.minX - finalX) < 1)
+        #expect(state.navigatorPanelSide == (releaseAtEdge ? .left : .right))
+        #expect(releaseAtEdge ? panel.frame.maxX <= window.frame.minX : panel.frame.minX >= window.frame.maxX)
+    }
+
     @Test func commandScrollResizesNavigatorWhenPointerIsOverCompanionPanel() throws {
         let state = AppState()
         state.builtInNavigatorContributions = [

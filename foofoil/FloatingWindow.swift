@@ -25,6 +25,7 @@ public class FloatingWindow: NSWindow {
     private var threeFingerCursorAnchor: (position: CGPoint, windowOrigin: NSPoint)?
     private var pendingThreeFingerOrigin: NSPoint?
     private var threeFingerDisplayLink: CADisplayLink?
+    private(set) var isThreeFingerWindowDragActive = false
 
     // DisplayLink 持有 target；弱引用窗口，避免手势中关闭窗口时形成保留环。
     private final class DragDisplayTarget: NSObject {
@@ -170,6 +171,7 @@ public class FloatingWindow: NSWindow {
 
     func resetWindowDragTouches(keepingScrollSuppression: Bool = false) {
         finishWindowDragUpdates()
+        isThreeFingerWindowDragActive = false
         threeFingerWindowDrag.reset(keepingScrollSuppression: keepingScrollSuppression)
         threeFingerCursorAnchor = nil
     }
@@ -225,6 +227,10 @@ public class FloatingWindow: NSWindow {
         guard threeFingerWindowDrag.isTracking else {
             finishWindowDragUpdates()
             threeFingerCursorAnchor = nil
+            if isThreeFingerWindowDragActive {
+                isThreeFingerWindowDragActive = false
+                (windowController as? FloatingWindowController)?.autoSwapNavigatorSideIfNeeded()
+            }
             return
         }
         if !threeFingerWindowDrag.isDragging {
@@ -232,6 +238,7 @@ public class FloatingWindow: NSWindow {
             threeFingerCursorAnchor = CGEvent(source: nil).map { ($0.location, frame.origin) }
         }
         if let origin {
+            isThreeFingerWindowDragActive = true
             if !wasDragging {
                 activateForWindowDrag()
                 pendingThreeFingerOrigin = origin
