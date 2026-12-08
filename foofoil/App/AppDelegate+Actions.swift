@@ -116,9 +116,15 @@ extension AppDelegate {
     }
 
     @objc func saveContentImageAction() {
-        guard let state = activeReadingState, state.canSaveContentImage else { return }
+        guard let controller = activeWindowController else { return }
+        saveContentImage(for: controller)
+    }
+
+    func saveContentImage(for controller: FloatingWindowController) {
+        let state = controller.appState.readingState
+        guard state.canSaveContentImage else { return }
         if state.isVideoDocument {
-            captureVideoFrameAction()
+            NotificationCenter.default.post(name: VideoFrameCapture.notification(for: state.id), object: nil)
         } else if state.isCamera {
             let name = state.contentImageName
             let id = state.id
@@ -135,7 +141,7 @@ extension AppDelegate {
         } else if state.webURL != nil {
             NotificationCenter.default.post(
                 name: Notification.Name("triggerSaveSnapshot_\(state.id.uuidString)"), object: nil)
-        } else if let root = activeWindowController?.window?.contentView {
+        } else if let root = controller.window?.contentView {
             let name = state.contentImageName
             Task { @MainActor in
                 do {
@@ -147,12 +153,18 @@ extension AppDelegate {
     }
 
     @objc func saveAsAction() {
-        if activeAppState?.savesClipboardImageAsContentImage == true {
-            saveContentImageAction()
+        guard let controller = activeWindowController else { return }
+        saveAs(for: controller)
+    }
+
+    func saveAs(for controller: FloatingWindowController) {
+        let state = controller.appState
+        if state.savesClipboardImageAsContentImage {
+            saveContentImage(for: controller)
             return
         }
-        if let archive = activeAppState?.selectedArchiveSession { archive.saveSelected(); return }
-        guard let state = activeAppState, let content = state.contentSavePayload else { return }
+        if let archive = state.selectedArchiveSession { archive.saveSelected(); return }
+        guard let content = state.contentSavePayload else { return }
         if case .webArchive = content {
             NotificationCenter.default.post(
                 name: NonMenuWebView.saveDocumentNotification, object: state)
