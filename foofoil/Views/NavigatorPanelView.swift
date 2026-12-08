@@ -139,8 +139,10 @@ struct NavigatorPanelView: View {
                         .foregroundStyle(selectedMode == mode ? Color.accentColor : Color.secondary)
                         .background(selectedMode == mode ? Color.accentColor.opacity(0.12) : .clear,
                                     in: RoundedRectangle(cornerRadius: 5))
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .background(NonMovableBackground())
                 .help(NSLocalizedString(mode.titleKey, comment: ""))
                 .accessibilityLabel(NSLocalizedString(mode.titleKey, comment: ""))
                 .accessibilityAddTraits(selectedMode == mode ? .isSelected : [])
@@ -148,7 +150,8 @@ struct NavigatorPanelView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 12).padding(.top, 6)
-        .background(NonMovableBackground())
+        // 只让模式按钮保留点击，工具栏其他区域和目录标题一样拖动父箔。
+        .background(MovableBackground())
     }
 
     /// 媒体播放中切换目录类型会停止播放，先让用户确认再重建列表。

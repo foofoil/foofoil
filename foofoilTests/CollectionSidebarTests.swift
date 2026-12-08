@@ -5,6 +5,37 @@ import FoofoilExtensionKit
 
 @MainActor @Suite(.sharedApplicationState, .serialized)
 struct CollectionSidebarTests {
+    @Test func folderSidebarBlankSpaceIsDraggable() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let note = directory.appendingPathComponent("note.txt")
+        try Data("note".utf8).write(to: note)
+        let state = AppState(isIncognito: true)
+        defer { state.resetContent() }
+        state.openFileCollection([note], roots: [directory])
+        let session = try #require(state.archiveSession)
+        try await settle(session)
+        try #require(!session.contribution.items.isEmpty)
+        let controller = NavigatorPanelController(appState: state)
+        defer { controller.close() }
+        let window = try #require(controller.window)
+        let content = try #require(window.contentView)
+        content.layoutSubtreeIfNeeded()
+
+        func canDrag(x: CGFloat, fromTop y: CGFloat) -> Bool {
+            let point = NSPoint(x: x, y: content.bounds.height - y)
+            return NavigatorPanel.shouldDragAttachedFoofoil(
+                commandPressed: false, onResizeHandle: false, hitView: content.hitTest(point)
+            )
+        }
+
+        #expect(canDrag(x: content.bounds.midX, fromTop: 20))
+        #expect(canDrag(x: content.bounds.midX, fromTop: content.bounds.midY))
+        #expect(!canDrag(x: 27, fromTop: 20))
+        #expect(!canDrag(x: content.bounds.midX, fromTop: 85))
+    }
+
     @Test func folderAudioBorderToggleSynchronizesPreviewAndWindow() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
