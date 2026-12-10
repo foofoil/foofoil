@@ -3594,6 +3594,23 @@
         }
       }
     },
+    "Show Navigator Panel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Navigator Panel"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示导航面板"
+          }
+        }
+      }
+    },
     "Navigator Hidden Menu Toast": {
       "comment": "Feedback after hiding the navigator when its keyboard shortcut is disabled.",
       "localizations": {

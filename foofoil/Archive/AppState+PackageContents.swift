@@ -41,7 +41,12 @@ extension AppState {
 
 extension AppDelegate {
     @objc func openPackageContentsAction() {
-        guard let reader = activeReadingState, reader.packageContentsURL != nil else { return }
+        guard let reader = activeReadingState else { return }
+        openPackageContents(for: reader)
+    }
+
+    func openPackageContents(for reader: AppState) {
+        guard reader.packageContentsURL != nil else { return }
         Task { @MainActor in
             do {
                 if let state = try await reader.makePackageContentsState() { showNewWindow(with: state) }

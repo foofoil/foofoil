@@ -15,7 +15,7 @@ class FoilWebView: WKWebView {
     }
 
     func appendFoilCommands(to menu: NSMenu) {
-        (window as? FloatingWindow)?.addMouseMoveMenuItem(to: menu)
+        (window as? FloatingWindow)?.appendFoilCommands(to: menu)
     }
 }
 
@@ -23,79 +23,6 @@ class FoilWebView: WKWebView {
 final class NonMenuWebView: FoilWebView {
     static let saveDocumentNotification = Notification.Name("saveWebDocument")
     var appState: AppState?
-
-    private enum FoilCommand: Int {
-        case pin, border, saveImage, saveAs, reset, close, hide
-    }
-
-    override func appendFoilCommands(to menu: NSMenu) {
-        guard let window = window as? FloatingWindow,
-              let controller = window.windowController as? FloatingWindowController,
-              !menu.items.contains(where: { $0.target === self && $0.action == #selector(runFoilCommand(_:)) })
-        else { return }
-        let windowState = controller.appState
-        let readingState = windowState.readingState
-
-        func add(_ command: FoilCommand, _ title: String, symbol: String, checked: Bool = false,
-                 enabled: Bool = true, shortcut: String? = nil, key: String = "",
-                 modifiers: NSEvent.ModifierFlags = []) {
-            let item = NSMenuItem(title: title, action: #selector(runFoilCommand(_:)), keyEquivalent: key)
-            item.target = self
-            item.tag = command.rawValue
-            item.state = checked ? .on : .off
-            item.isEnabled = enabled
-            item.keyEquivalentModifierMask = modifiers
-            if let shortcut { item.applyConfiguredShortcut(shortcut) }
-            item.withSymbol(symbol)
-            menu.addItem(item)
-        }
-
-        // 保留网页原生项目及其顺序，箔的命令放在单独的一组。
-        if let last = menu.items.last, !last.isSeparatorItem { menu.addItem(.separator()) }
-        add(.pin, NSLocalizedString("Toggle Pin (ContextMenu)", comment: ""), symbol: "pin",
-            checked: windowState.isPinned, shortcut: "view.togglePin")
-        window.addMouseMoveMenuItem(to: menu)
-        if !controller.usesFullScreenFrame, readingState.supportsBorderToggle {
-            add(.border, NSLocalizedString("Border (ContextMenu)", comment: ""), symbol: "rectangle",
-                checked: readingState.showBorder, shortcut: "view.toggleBorder")
-        }
-        add(.saveImage, NSLocalizedString("Save Content Image", comment: ""), symbol: "photo",
-            enabled: readingState.canSaveContentImage, key: "s", modifiers: [.command])
-        add(.saveAs, windowState.saveAsTitle, symbol: "square.and.arrow.down",
-            enabled: windowState.canSaveAs, key: "s", modifiers: [.command, .shift])
-        menu.addItem(.separator())
-        add(.reset, NSLocalizedString("Reset to Blank Foil", comment: ""), symbol: "arrow.counterclockwise",
-            enabled: !windowState.isBlank, shortcut: "file.reset")
-        add(.close, NSLocalizedString("Close (ContextMenu)", comment: ""), symbol: "xmark.circle",
-            key: "w", modifiers: [.command])
-        menu.addItem(.separator())
-        add(.hide, NSLocalizedString("Hide", comment: ""), symbol: "eye.slash", key: "h", modifiers: [.command])
-    }
-
-    @objc private func runFoilCommand(_ sender: NSMenuItem) {
-        guard let command = FoilCommand(rawValue: sender.tag),
-              let controller = window?.windowController as? FloatingWindowController else { return }
-        let state = controller.appState
-        let delegate = NSApp.delegate as? AppDelegate
-        switch command {
-        case .pin:
-            state.togglePin()
-        case .border:
-            if !controller.usesFullScreenFrame, state.readingState.supportsBorderToggle {
-                state.readingState.showBorder.toggle()
-            }
-        case .saveImage:
-            delegate?.saveContentImage(for: controller)
-        case .saveAs:
-            delegate?.saveAs(for: controller)
-        case .reset:
-            state.resetContent()
-        case .close:
-            NotificationCenter.default.post(name: .shouldCloseWindow, object: nil, userInfo: ["id": state.id])
-        case .hide:
-            NSApp.hide(nil)
-        }
-    }
 }
 
 // 网页加载组件

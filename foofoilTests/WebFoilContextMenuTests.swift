@@ -1,10 +1,32 @@
 import AppKit
+import FoofoilExtensionKit
+import PDFKit
 import Testing
 @testable import foofoil
 
 @MainActor
 @Suite(.sharedApplicationState, .serialized)
 struct WebFoilContextMenuTests {
+    @Test func imageContextMenuRetainsImageCommandsAndLeavesOtherContentToItsOwnMenu() throws {
+        let state = AppState(isIncognito: true)
+        let controller = FloatingWindowController(appState: state)
+        let window = try #require(controller.window as? FloatingWindow)
+        defer { controller.close() }
+        #expect(window.makeImageContextMenu() == nil)
+        state.imageURL = URL(fileURLWithPath: "/tmp/foofoil-context-menu-test.png")
+        state.showBorder = false
+        let imageMenu = try #require(window.makeImageContextMenu())
+        #expect(item("Copy Image", in: imageMenu) != nil)
+        #expect(item("Extract Text", in: imageMenu)?.isEnabled == false)
+        #expect(item("Fit Window to Image", in: imageMenu) == nil)
+        state.showBorder = true
+        let borderedMenu = try #require(window.makeImageContextMenu())
+        #expect(item("Fit Window to Image", in: borderedMenu) != nil)
+        #expect(item("Fit Image to Window Width", in: borderedMenu) != nil)
+        state.webURL = URL(fileURLWithPath: "/tmp/foofoil-context-menu-test.html")
+        #expect(window.makeImageContextMenu() == nil)
+    }
+
     @Test func nativeMenuKeepsItsItemsAndFoilCommandsTargetTheirOwnWindow() throws {
         let state = AppState(isIncognito: true)
         let controller = FloatingWindowController(appState: state)
@@ -49,6 +71,38 @@ struct WebFoilContextMenuTests {
         #expect(item("Save As...", in: loadingMenu)?.isEnabled == false)
         #expect(item("Border (ContextMenu)", in: loadingMenu) == nil)
         #expect(item("Move (ContextMenu)", in: loadingMenu) == nil)
+    }
+
+    @Test(arguments: [NavigatorPanelVisibilityMode.hidden, .onHover])
+    func pdfMenuPreservesDocumentCommandsAndRevealsItsNavigator(mode: NavigatorPanelVisibilityMode) throws {
+        let state = AppState(isIncognito: true)
+        let controller = FloatingWindowController(appState: state)
+        let window = try #require(controller.window)
+        defer { controller.close() }
+        let pdfView = PDFView()
+        window.contentView = pdfView
+        let coordinator = PDFModeView.Coordinator(appState: state)
+        coordinator.pdfView = pdfView
+        state.isFullScreen = true
+        state.navigatorPanelVisibilityMode = mode
+
+        let withoutNavigator = try #require(coordinator.makeContextMenu())
+        #expect(item("Show Navigator Panel", in: withoutNavigator) == nil)
+        state.builtInNavigatorContributions = [
+            .init(id: "pages", titleLocalizationKey: "Pages", style: .outline,
+                  items: [.init(id: "one", title: "1")])
+        ]
+        let hiddenMenu = try #require(coordinator.makeContextMenu())
+        #expect(item("Previous Page", in: hiddenMenu) != nil)
+        #expect(item("Copy Image", in: hiddenMenu) != nil)
+        #expect(item("Save As...", in: hiddenMenu) != nil)
+        let show = try #require(item("Show Navigator Panel", in: hiddenMenu))
+        let action = try #require(show.action)
+        #expect(NSApp.sendAction(action, to: show.target, from: show))
+        #expect(controller.isNavigatorPanelVisible)
+        #expect(state.navigatorPanelVisibilityMode == (mode == .hidden ? .always : .onHover))
+        let shownMenu = try #require(coordinator.makeContextMenu())
+        #expect(item("Show Navigator Panel", in: shownMenu) == nil)
     }
 
     private func item(_ key: String, in menu: NSMenu) -> NSMenuItem? {

@@ -224,36 +224,6 @@ struct PDFModeView: NSViewRepresentable {
         func makeContextMenu() -> NSMenu? {
             let menu = NSMenu()
 
-            let pinItem = NSMenuItem(
-                title: NSLocalizedString("Toggle Pin (ContextMenu)", comment: ""),
-                action: #selector(togglePinAction(_:)),
-                keyEquivalent: "t"
-            )
-            pinItem.withSymbol("pin")
-            pinItem.keyEquivalentModifierMask = [.command]
-            pinItem.applyConfiguredShortcut("view.togglePin")
-            pinItem.target = self
-            pinItem.state = appState.isPinned ? .on : .off
-            menu.addItem(pinItem)
-
-            (pdfView?.window as? FloatingWindow)?.addMouseMoveMenuItem(to: menu)
-
-            if !appState.isFullScreen {
-                let borderItem = NSMenuItem(
-                    title: NSLocalizedString("Border (ContextMenu)", comment: ""),
-                    action: #selector(toggleBorderAction(_:)),
-                    keyEquivalent: "b"
-                )
-                borderItem.withSymbol("rectangle")
-                borderItem.keyEquivalentModifierMask = [.command]
-                borderItem.applyConfiguredShortcut("view.toggleBorder")
-                borderItem.target = self
-                borderItem.state = appState.showBorder ? .on : .off
-                menu.addItem(borderItem)
-            }
-
-            menu.addItem(NSMenuItem.separator())
-
             let previousPageItem = NSMenuItem(
                 title: NSLocalizedString("Previous Page", comment: ""),
                 action: #selector(previousPageAction(_:)),
@@ -299,49 +269,8 @@ struct PDFModeView: NSViewRepresentable {
             copyItem.target = self
             menu.addItem(copyItem)
 
-            let resetItem = NSMenuItem(
-                title: NSLocalizedString("Reset to Blank Foil", comment: ""),
-                action: #selector(resetAction(_:)),
-                keyEquivalent: ""
-            )
-            resetItem.withSymbol("arrow.counterclockwise")
-            resetItem.keyEquivalentModifierMask = []
-            resetItem.applyConfiguredShortcut("file.reset")
-            resetItem.target = self
-            menu.addItem(resetItem)
-
-            let closeItem = NSMenuItem(
-                title: NSLocalizedString("Close (ContextMenu)", comment: ""),
-                action: #selector(closeAction(_:)),
-                keyEquivalent: "w"
-            )
-            closeItem.withSymbol("xmark.circle")
-            closeItem.keyEquivalentModifierMask = [.command]
-            closeItem.target = self
-            menu.addItem(closeItem)
-
-            menu.addItem(NSMenuItem.separator())
-
-            // 与系统 ⌘H 一致：隐藏整个应用。
-            let hideItem = NSMenuItem(
-                title: NSLocalizedString("Hide", comment: ""),
-                action: #selector(NSApplication.hide(_:)),
-                keyEquivalent: "h"
-            )
-            hideItem.withSymbol("eye.slash")
-            hideItem.keyEquivalentModifierMask = [.command]
-            menu.addItem(hideItem)
-
+            (pdfView?.window as? FloatingWindow)?.appendFoilCommands(to: menu)
             return menu
-        }
-
-        @objc private func togglePinAction(_ sender: Any?) {
-            appState.togglePin()
-        }
-
-        @objc private func toggleBorderAction(_ sender: Any?) {
-            guard !appState.isFullScreen else { return }
-            appState.showBorder.toggle()
         }
 
         @objc private func previousPageAction(_ sender: Any?) {
@@ -358,18 +287,6 @@ struct PDFModeView: NSViewRepresentable {
 
         @objc private func copyAction(_ sender: Any?) {
             pdfView?.copyCurrentPageToPasteboard()
-        }
-
-        @objc private func resetAction(_ sender: Any?) {
-            appState.resetContent()
-        }
-
-        @objc private func closeAction(_ sender: Any?) {
-            NotificationCenter.default.post(
-                name: .shouldCloseWindow,
-                object: nil,
-                userInfo: ["id": appState.id]
-            )
         }
 
         private func promptForPage(_ notification: Notification) {

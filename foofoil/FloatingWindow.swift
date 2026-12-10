@@ -452,6 +452,14 @@ public class FloatingWindow: NSWindow {
             return
         }
 
+        let isContextClick = event.type == .rightMouseDown
+            || (event.type == .leftMouseDown && modifiers.contains(.control) && !modifiers.contains(.command))
+        if isContextClick, let contentView, let menu = makeImageContextMenu() {
+            // 让 AppKit 按屏幕可用空间放置原生右键菜单，并跟踪原始点击的按下和释放。
+            NSMenu.popUpContextMenu(menu, with: event, for: contentView)
+            return
+        }
+
         // 内容视图可能在 mouseMoved/Entered 中设置文本光标；派发结束后再恢复边缘光标。
         // 子视图的 mouseExited 不代表离开窗口，始终按当前指针位置重新判断。
         defer {
@@ -971,6 +979,7 @@ public class FloatingWindow: NSWindow {
     }
 
     public override func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if let enabled = validateFoilContextMenuItem(menuItem) { return enabled }
         if menuItem.action == #selector(FloatingWindow.copy(_:)) {
             guard let controller = windowController as? FloatingWindowController else { return false }
             if controller.appState.readingState.isQuickLookDocument {

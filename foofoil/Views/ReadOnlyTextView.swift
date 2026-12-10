@@ -9,9 +9,13 @@ import SwiftUI
 import AppKit
 
 class FoilTextView: NSTextView {
-    override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
-        super.willOpenMenu(menu, with: event)
-        (window as? FloatingWindow)?.addMouseMoveMenuItem(to: menu)
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let original = super.menu(for: event)
+        guard let foil = window as? FloatingWindow else { return original }
+        // 文本系统可能复用菜单，复制后按本次打开时的状态加项。
+        let menu = (original?.copy() as? NSMenu) ?? NSMenu()
+        foil.appendFoilCommands(to: menu)
+        return menu
     }
 }
 

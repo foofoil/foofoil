@@ -1556,6 +1556,24 @@ public class FloatingWindowController: NSWindowController, NSWindowDelegate {
         appState.isFullScreen ? shouldShowNavigatorPanel : navigatorPanelController.isVisible
     }
 
+    var canShowNavigatorFromContextMenu: Bool {
+        !appState.navigatorContributions.isEmpty && !isNavigatorPanelVisible
+    }
+
+    func showNavigatorFromContextMenu() {
+        guard canShowNavigatorFromContextMenu else { return }
+        if appState.isNavigatorHiddenForVideoInactivity {
+            revealMediaPlaybackControls()
+        }
+        // 显式隐藏需要切换模式；自动收起时沿用原有的临时展开行为。
+        switch appState.navigatorPanelVisibilityMode {
+        case .hidden: appState.setNavigatorPanelVisibilityMode(.always)
+        case .onHover: appState.revealNavigatorPanelAfterContentOpen()
+        case .always: break
+        }
+        updateNavigatorPanelVisibility()
+    }
+
     /// Space 归属策略：默认加入所有 Space 让箔片常驻浮显；其他箔片原生全屏期间退回所在
     /// Space，避免浮在该全屏箔上方。自身全屏或切换中不处理（collectionBehavior 由全屏流程接管）。
     func updateSpaceJoiningBehavior() {

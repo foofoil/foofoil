@@ -5,6 +5,11 @@ import QuickLookUI
 final class FoilQuickLookPreviewView: QLPreviewView {
     var dragsWindow = false
 
+    override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+        super.willOpenMenu(menu, with: event)
+        (window as? FloatingWindow)?.appendFoilCommands(to: menu)
+    }
+
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard let hit = super.hitTest(point) else { return nil }
         return dragsWindow ? self : hit

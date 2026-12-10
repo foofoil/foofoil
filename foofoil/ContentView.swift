@@ -316,6 +316,9 @@ struct FoilContentView: View {
                 }
         )
         .contextMenu {
+            let controller = (NSApp.delegate as? AppDelegate)?.windowControllers.first {
+                $0.appState === windowState
+            }
             Toggle(isOn: $windowState.isPinned) {
                 Label(NSLocalizedString("Toggle Pin (ContextMenu)", comment: ""), systemImage: "pin")
             }
@@ -323,9 +326,6 @@ struct FoilContentView: View {
 
             if !windowState.isFullScreen {
                 Button {
-                    let controller = (NSApp.delegate as? AppDelegate)?.windowControllers.first {
-                        $0.appState === windowState
-                    }
                     (controller?.window as? FloatingWindow)?.beginMouseMove()
                 } label: {
                     Label("Move (ContextMenu)", systemImage: "arrow.up.and.down.and.arrow.left.and.right")
@@ -337,6 +337,14 @@ struct FoilContentView: View {
                     Label(NSLocalizedString("Border (ContextMenu)", comment: ""), systemImage: "rectangle")
                 }
                     .configuredKeyboardShortcut("view.toggleBorder")
+            }
+
+            if let controller, controller.canShowNavigatorFromContextMenu {
+                Button {
+                    controller.showNavigatorFromContextMenu()
+                } label: {
+                    Label("Show Navigator Panel", systemImage: "sidebar.squares.leading")
+                }
             }
 
             if appState.canToggleImageListSlideshow {
@@ -351,7 +359,7 @@ struct FoilContentView: View {
 
             if appState.terminalConfiguration == nil {
                 Button {
-                    (NSApp.delegate as? AppDelegate)?.saveContentImageAction()
+                    if let controller { (NSApp.delegate as? AppDelegate)?.saveContentImage(for: controller) }
                 } label: {
                     Label("Save Content Image", systemImage: "photo")
                 }
@@ -359,16 +367,16 @@ struct FoilContentView: View {
                 .disabled(!appState.canSaveContentImage)
             }
             Button {
-                (NSApp.delegate as? AppDelegate)?.saveAsAction()
+                if let controller { (NSApp.delegate as? AppDelegate)?.saveAs(for: controller) }
             } label: {
-                Label(appState.saveAsTitle, systemImage: "square.and.arrow.down")
+                Label(windowState.saveAsTitle, systemImage: "square.and.arrow.down")
             }
             .keyboardShortcut("s", modifiers: [.command, .shift])
-            .disabled(!appState.canSaveAs)
+            .disabled(!windowState.canSaveAs)
 
             if appState.packageContentsURL != nil {
                 Button {
-                    (NSApp.delegate as? AppDelegate)?.openPackageContentsAction()
+                    (NSApp.delegate as? AppDelegate)?.openPackageContents(for: appState)
                 } label: {
                     Label("Open Package Contents", systemImage: "archivebox")
                 }
