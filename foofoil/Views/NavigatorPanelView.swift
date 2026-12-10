@@ -55,6 +55,14 @@ struct NavigatorPanelView: View {
             MovableBackground()
 
             VStack(spacing: 0) {
+                NavigatorWindowControls(
+                    isFullScreen: isFullScreenOverlay,
+                    isTransitioning: appState.isTransitioningFullScreen
+                )
+                .frame(width: 62, height: 18, alignment: .leading)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 if let session = appState.archiveSession { collectionModeToolbar(session) }
                 if let contribution = activeContribution {
                     // 标题区位于滚动区域之外，列表滚动时保持固定；

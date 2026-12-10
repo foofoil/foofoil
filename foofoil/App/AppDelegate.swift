@@ -351,7 +351,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     public func applicationDidHide(_ notification: Notification) {
-        windowsLeftVisibleAfterHide = NSApp.windows.filter(\.isVisible)
+        windowsLeftVisibleAfterHide = NSApp.windows.filter { $0.isVisible && !$0.isMiniaturized }
         for window in windowsLeftVisibleAfterHide {
             window.orderOut(nil)
         }
@@ -360,7 +360,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
     public func applicationDidUnhide(_ notification: Notification) {
         let extra = windowsLeftVisibleAfterHide
         windowsLeftVisibleAfterHide.removeAll()
-        for window in extra where !window.isVisible {
+        for window in extra where !window.isVisible && !window.isMiniaturized {
             window.orderFront(nil)
         }
         for controller in windowControllers {
@@ -369,11 +369,8 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        // 即使还有其他可见箔，也恢复通过 ⌘W 留在后台的音频箔。
-        let backgroundFoils = windowControllers.filter(\.isHiddenForBackgroundAudio)
-        if !backgroundFoils.isEmpty {
-            for controller in backgroundFoils { controller.restoreBackgroundAudioFoil() }
-        } else if !flag {
+        // 已最小化的箔仍是打开的窗口，Dock 可用系统行为恢复。
+        if !flag && !windowControllers.contains(where: { $0.window?.isMiniaturized == true }) {
             newWindowAction()
         }
         return true

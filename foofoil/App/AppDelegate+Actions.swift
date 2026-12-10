@@ -685,9 +685,12 @@ extension AppDelegate {
         state.resetContent()
     }
 
-    /// 只收起当前箔及其伴随面板，不关闭内容或中断播放；总览仍保留此箔。
-    @objc func hideCurrentFoilAction() {
-        activeWindowController?.hideFoil()
+    @objc func minimizeWindowAction() {
+        if let controller = activeWindowController {
+            controller.minimizeFoil()
+        } else {
+            NSApp.keyWindow?.performMiniaturize(nil)
+        }
     }
 
     @objc func closeWindowAction() {
@@ -695,20 +698,17 @@ extension AppDelegate {
         if closeStandardKeyWindow(NSApplication.shared.keyWindow) {
             return
         }
-        guard let controller = activeWindowController else { return }
-        // 音频播放中先确认关闭还是隐藏，避免误关导致音乐中断。
-        guard confirmClosingPlayingAudio(for: controller) else { return }
-        controller.close()
+        activeWindowController?.requestUserClose()
     }
 
     /// 使用当前阅读内容判断，目录里的音频也应遵循同一关闭策略。
-    /// 返回 false 时保留原控制器和播放会话，只隐藏窗口。
+    /// 返回 false 时保留原控制器和播放会话。
     func confirmClosingPlayingAudio(for controller: FloatingWindowController) -> Bool {
         let state = controller.appState.readingState
         guard state.isAudioDocument, state.isMediaPlaying else { return true }
         let settings = SettingsStore.shared
         if settings.keepAudioPlayingInBackground {
-            controller.hideFoil(keepingAudioPlaying: true)
+            controller.minimizeFoil()
             return false
         }
         guard settings.confirmClosingPlayingAudio else { return true }
@@ -717,7 +717,7 @@ extension AppDelegate {
         alert.messageText = NSLocalizedString("Close Playing Audio Title", comment: "")
         alert.informativeText = NSLocalizedString("Close Playing Audio Message", comment: "")
         alert.alertStyle = .informational
-        alert.addButton(withTitle: NSLocalizedString("Keep Audio Playing in Background", comment: ""))
+        alert.addButton(withTitle: NSLocalizedString("Minimize and Keep Playing", comment: ""))
         alert.addButton(withTitle: NSLocalizedString("Stop Audio and Close Foil", comment: ""))
         alert.addButton(withTitle: NSLocalizedString("Cancel", comment: ""))
         alert.showsSuppressionButton = true
@@ -739,7 +739,7 @@ extension AppDelegate {
             settings.confirmClosingPlayingAudio = false
         }
         if response == .alertFirstButtonReturn {
-            controller.hideFoil(keepingAudioPlaying: true)
+            controller.minimizeFoil()
             return false
         }
         return true

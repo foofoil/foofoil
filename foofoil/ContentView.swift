@@ -505,15 +505,15 @@ struct FoilContentView: View {
             }
             .keyboardShortcut("w", modifiers: [.command])
 
-            Divider()
-
-            // 与系统 ⌘H 一致：隐藏整个应用，交给 AppDelegate 的 hide 生命周期收起箔片。
             Button(action: {
-                NSApp.hide(nil)
+                NotificationCenter.default.post(
+                    name: .shouldMinimizeWindow, object: nil, userInfo: ["id": windowState.id]
+                )
             }) {
-                Label(NSLocalizedString("Hide", comment: ""), systemImage: "eye.slash")
+                Label(NSLocalizedString("Minimize", comment: ""), systemImage: "minus.circle")
             }
-            .keyboardShortcut("h", modifiers: [.command])
+            .keyboardShortcut("m", modifiers: [.command])
+            .disabled(windowState.isTransitioningFullScreen)
         }
     }
 

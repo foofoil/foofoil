@@ -73,7 +73,7 @@ public class FloatingWindow: NSWindow {
         super.init(
             contentRect: contentRect,
             // 缩放统一由下方命中检测处理，避免 AppKit 的外沿热区和角部范围与之冲突。
-            styleMask: [.borderless],
+            styleMask: [.borderless, .miniaturizable],
             backing: .buffered,
             defer: deferCreation
         )

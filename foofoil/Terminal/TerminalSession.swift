@@ -730,6 +730,14 @@ final class FoilTerminalView: LocalProcessTerminalView {
         refreshDocumentColors()
     }
 
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let existingMenu = super.menu(for: event)
+        guard let foil = window as? FloatingWindow else { return existingMenu }
+        let menu = (existingMenu?.copy() as? NSMenu) ?? NSMenu()
+        foil.appendFoilCommands(to: menu)
+        return menu
+    }
+
     /// 控制键及终端编辑快捷键先于应用菜单处理；常规 Command 菜单仍保留。
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if event.modifierFlags.contains(.control), !event.modifierFlags.contains(.command) {

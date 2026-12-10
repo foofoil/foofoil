@@ -46,7 +46,7 @@ Pin each foil independently, adjust its opacity, and toggle borders where suppor
 | ⇧⌘+ / ⇧⌘− | Enlarge or shrink the window |
 | ⌃⌥ + Q W E / A S D / Z X C | Position the foil in a 3×3 screen grid matching three keyboard rows |
 | ⌃⌥Tab | Move the foil to the next display |
-| ⌘H / ⇧⌘H | Hide the current foil / all foils to make room temporarily |
+| ⌘M / ⌘H | Minimize the current foil / hide the app |
 
 Window movement and resizing gestures mainly apply outside full screen; zoom behavior depends on content type and border state. Use ⌘ + scroll over a visible sidebar to adjust its width. If three-finger gestures conflict with macOS, assign Mission Control and desktop switching to four fingers and turn off the system Three Finger Drag option.
 

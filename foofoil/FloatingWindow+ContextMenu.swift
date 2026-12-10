@@ -2,7 +2,7 @@ import AppKit
 
 extension FloatingWindow {
     private enum FoilCommand: Int {
-        case pin, border, showNavigator, saveImage, saveAs, openPackage, reset, close, hide
+        case pin, border, showNavigator, saveImage, saveAs, openPackage, reset, close, minimize
         case slideshow, copyImage, selectColor, fitWindowToImage, fitImageToWindowWidth, extractText, extractSubject
     }
 
@@ -85,8 +85,8 @@ extension FloatingWindow {
             enabled: !windowState.isBlank, shortcut: "file.reset")
         add(.close, NSLocalizedString("Close (ContextMenu)", comment: ""), symbol: "xmark.circle",
             key: "w", modifiers: [.command])
-        menu.addItem(.separator())
-        add(.hide, NSLocalizedString("Hide", comment: ""), symbol: "eye.slash", key: "h", modifiers: [.command])
+        add(.minimize, NSLocalizedString("Minimize", comment: ""), symbol: "minus.circle",
+            enabled: controller.canMinimizeFoil, key: "m", modifiers: [.command])
     }
 
     @objc private func runFoilCommand(_ sender: NSMenuItem) {
@@ -113,9 +113,9 @@ extension FloatingWindow {
         case .reset:
             state.resetContent()
         case .close:
-            NotificationCenter.default.post(name: .shouldCloseWindow, object: nil, userInfo: ["id": state.id])
-        case .hide:
-            NSApp.hide(nil)
+            controller.requestUserClose()
+        case .minimize:
+            controller.minimizeFoil()
         case .slideshow:
             let reader = state.readingState
             reader.setImageListSlideshowEnabled(reader.fileList?.isSlideshowEnabled != true)
@@ -145,6 +145,7 @@ extension FloatingWindow {
         case .saveAs: return state.canSaveAs
         case .openPackage: return state.readingState.packageContentsURL != nil
         case .reset: return !state.isBlank
+        case .minimize: return controller.canMinimizeFoil
         case .slideshow: return state.readingState.canToggleImageListSlideshow
         case .extractText: return state.readingState.canExtractImageText
         case .extractSubject: return state.readingState.canExtractImageSubject

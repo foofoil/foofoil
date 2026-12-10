@@ -9549,6 +9549,23 @@
         }
       }
     },
+    "Minimize and Keep Playing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Minimize and Keep Playing"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最小化并继续播放"
+          }
+        }
+      }
+    },
     "Keep Audio Playing in Background": {
       "extractionState": "manual",
       "localizations": {
@@ -9572,13 +9589,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "While audio is playing, ⌘W hides the foil and keeps playback running. Click the Dock icon to restore it."
+            "value": "Closing a foil while audio is playing minimizes it and keeps playback running. Restore it from the Dock or Foil Overview."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "音频播放时，⌘W 隐藏箔片并继续播放；点击 Dock 图标恢复原窗口。"
+            "value": "音频播放时，关闭操作会最小化箔片并继续播放。可从程序坞或箔片总览恢复。"
           }
         }
       }
@@ -9606,13 +9623,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Would you like to keep the audio playing in the background? The foil will be hidden. Click the foofoil icon in the Dock to restore it. You can change this behavior in Settings → Types → Audio."
+            "value": "Minimize this foil to keep the audio playing. You can restore it from the Dock or Foil Overview, and change this behavior in Settings → Types → Audio."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "是否保持音频在后台播放？箔片将被隐藏，点击 Dock 上的浮箔图标即可恢复原窗口。之后可在「设置 → 类型 → 音频」中更改此行为。"
+            "value": "最小化箔片可让音频继续播放。可从程序坞或箔片总览恢复，也可在「设置 → 类型 → 音频」中更改此行为。"
           }
         }
       }
@@ -10038,6 +10055,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "剪贴板网页"
+          }
+        }
+      }
+    },
+    "Minimize": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Minimize"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最小化"
           }
         }
       }

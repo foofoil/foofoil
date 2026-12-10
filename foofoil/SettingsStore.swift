@@ -909,7 +909,7 @@ public class SettingsStore {
         }
     }
 
-    /// 开启后 ⌘W 仅隐藏播放音频的箔；优先于关闭确认设置。
+    /// 开启后，关闭正在播放的音频箔会将其最小化并继续播放。此偏好优先于关闭确认设置。
     var keepAudioPlayingInBackground: Bool {
         get { userDefaults.bool(forKey: Keys.keepAudioPlayingInBackground) }
         set { userDefaults.set(newValue, forKey: Keys.keepAudioPlayingInBackground) }

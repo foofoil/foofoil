@@ -1383,9 +1383,7 @@ final class FoilExposeController {
             if needsConfirmation { panels.forEach { $0.orderFront(nil) } }
             focusPanel()
         }
-        if let delegate = NSApp.delegate as? AppDelegate,
-           !delegate.confirmClosingPlayingAudio(for: controller) { return }
-        controller.close()
+        controller.requestUserClose()
     }
 
     func editHistoryShortcut(id: UUID, remove: Bool = false) {

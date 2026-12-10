@@ -6,6 +6,33 @@ import FoofoilExtensionKit
 
 @MainActor @Suite(.sharedApplicationState)
 struct NavigatorFocusTests {
+    @Test func sidebarWindowControlsFollowTheirFoilAcrossFocusChanges() {
+        func makeWindow() -> NSWindow {
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            return window
+        }
+        let foil = makeWindow()
+        let sidebar = makeWindow()
+        let other = makeWindow()
+        foil.addChildWindow(sidebar, ordered: .above)
+        defer {
+            foil.removeChildWindow(sidebar)
+            sidebar.close()
+            foil.close()
+            other.close()
+        }
+
+        let isActive = NavigatorWindowControls.ButtonStack.isFoilActive
+        #expect(isActive(sidebar, foil, true))
+        #expect(isActive(sidebar, sidebar, true))
+        #expect(!isActive(sidebar, other, true))
+        #expect(!isActive(sidebar, foil, false))
+        #expect(!isActive(sidebar, nil, true))
+        #expect(isActive(foil, foil, true)) // 全屏侧栏直接由主窗承载。
+    }
+
     private func event(_ code: UInt16, modifiers: NSEvent.ModifierFlags = [.function, .numericPad]) throws -> NSEvent {
         try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
                                       timestamp: 0, windowNumber: 0, context: nil, characters: "",

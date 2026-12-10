@@ -4,6 +4,7 @@
 //  Created by tolg on 2026/8/25.
 
 import AppKit
+import AVFAudio
 import CoreGraphics
 import Foundation
 import SwiftUI
@@ -1352,7 +1353,7 @@ struct ExtensionKitTests {
         #expect(!settings.confirmClosingPlayingAudio)
     }
 
-    @Test func backgroundAudioCloseUsesCurrentFolderContentAndDockRestoresOriginalWindow() async throws {
+    @Test func backgroundAudioCloseMinimizesCurrentFolderContentAndRestoresOriginalWindow() async throws {
         let settings = SettingsStore.shared
         let keep = settings.keepAudioPlayingInBackground
         let confirm = settings.confirmClosingPlayingAudio
@@ -1365,33 +1366,38 @@ struct ExtensionKitTests {
         settings.confirmClosingPlayingAudio = true
         let root = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
-        let note = root.appendingPathComponent("note.txt")
-        try "folder preview".write(to: note, atomically: true, encoding: .utf8)
+        let audio = root.appendingPathComponent("track.wav")
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
+        do {
+            let file = try AVAudioFile(forWriting: audio, settings: format.settings)
+            let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 44_100))
+            let samples = try #require(buffer.floatChannelData?[0])
+            samples.update(repeating: 0, count: Int(buffer.frameCapacity))
+            buffer.frameLength = buffer.frameCapacity
+            for _ in 0..<20 { try file.write(from: buffer) }
+        }
         let state = AppState(isIncognito: true)
-        state.openFileCollection([note], roots: [root])
+        state.openFileCollection([audio], roots: [root])
         defer { state.resetContent() }
         let session = try #require(state.archiveSession)
         for _ in 0..<300 where session.busy { try await Task.sleep(for: .milliseconds(10)) }
-        let item = try #require(session.contribution.items.first { $0.title == "note.txt" })
+        let item = try #require(session.contribution.items.first { $0.title == "track.wav" })
         session.select(item.id)
-        for _ in 0..<300 where session.preview == nil { try await Task.sleep(for: .milliseconds(10)) }
         let preview = try #require(session.preview)
-        // 避免启动实际解码器，模拟目录当前内容的播放状态。
-        preview.imageURL = root.appendingPathComponent("track.mp3")
-        preview.originalImageName = "track.mp3"
-        preview.isMediaPlaying = true
+        for _ in 0..<300 where !preview.isAudioDocument || preview.isLoading {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         #expect(state.readingState === preview)
         #expect(!state.isMediaPlaying)
-        try verifyBackgroundAudioCloseAndReopen(state)
+        try await verifyBackgroundAudioMinimizeAndRestore(state)
 
         let standalone = AppState(isIncognito: true)
-        standalone.imageURL = root.appendingPathComponent("standalone.mp3")
-        standalone.originalImageName = "standalone.mp3"
-        standalone.isMediaPlaying = true
-        try verifyBackgroundAudioCloseAndReopen(standalone)
+        standalone.imageURL = audio
+        standalone.originalImageName = audio.lastPathComponent
+        try await verifyBackgroundAudioMinimizeAndRestore(standalone)
     }
 
-    private func verifyBackgroundAudioCloseAndReopen(_ state: AppState) throws {
+    private func verifyBackgroundAudioMinimizeAndRestore(_ state: AppState) async throws {
         let controller = FloatingWindowController(appState: state)
         let other = FloatingWindowController(appState: AppState(isIncognito: true))
         defer { controller.close(); other.close() }
@@ -1400,27 +1406,81 @@ struct ExtensionKitTests {
         controller.showWindow(nil)
         other.showWindow(nil)
         let window = try #require(controller.window)
-        let frame = window.frame
         let readingState = state.readingState
+        for _ in 0..<100 where readingState.agentMediaController == nil {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let playback = try #require(readingState.agentMediaController)
+        playback.play()
+        for _ in 0..<100 where !readingState.isMediaPlaying {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try #require(readingState.isMediaPlaying)
         #expect(!delegate.confirmClosingPlayingAudio(for: controller))
-        #expect(controller.isHiddenForBackgroundAudio)
-        #expect(!window.isVisible)
+        try await expectMiniaturized(true, window: window)
         #expect(readingState.isMediaPlaying)
-        #expect(delegate.applicationShouldHandleReopen(NSApp, hasVisibleWindows: true))
+        controller.showWindow(nil)
+        try await expectMiniaturized(false, window: window)
         #expect(controller.window === window)
-        #expect(window.isVisible)
-        #expect(window.frame == frame)
         #expect(state.readingState === readingState)
+        #expect(readingState.agentMediaController === playback)
         #expect(readingState.isMediaPlaying)
-        #expect(!controller.isHiddenForBackgroundAudio)
         #expect(delegate.windowControllers.count == 2)
 
+        playback.pause()
         readingState.isMediaPlaying = false
         #expect(delegate.confirmClosingPlayingAudio(for: controller))
         readingState.isMediaPlaying = true
         readingState.imageURL = URL(fileURLWithPath: "/tmp/video.mp4")
         readingState.originalImageName = "video.mp4"
         #expect(delegate.confirmClosingPlayingAudio(for: controller))
+    }
+
+    @Test func minimizedPinnedFoilKeepsItsSidebarAndRemainsAvailable() async throws {
+        let state = AppState(isIncognito: true)
+        state.isPinned = true
+        state.navigatorPanelVisibilityMode = .always
+        state.builtInNavigatorContributions = [
+            NavigatorContribution(id: "builtin.minimize-test", titleLocalizationKey: "Navigator",
+                                  style: .flat, items: [NavigatorItem(id: "one", title: "One")])
+        ]
+        let controller = FloatingWindowController(appState: state)
+        defer { controller.close() }
+        let delegate = AppDelegate()
+        delegate.windowControllers = [controller]
+        controller.showWindow(nil)
+        let window = try #require(controller.window)
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+        controller.restoreAfterApplicationUnhide()
+        let sidebar = try #require(window.childWindows?.first)
+        let frame = window.frame
+        #expect(window.level == .floating)
+
+        controller.minimizeFoil()
+        try await expectMiniaturized(true, window: window)
+        #expect(!sidebar.isVisible)
+        #expect(delegate.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false))
+        #expect(delegate.windowControllers.count == 1)
+
+        controller.showWindow(nil)
+        try await expectMiniaturized(false, window: window)
+        #expect(controller.window === window)
+        #expect(window.level == .floating)
+        #expect(window.frame == frame)
+        #expect(sidebar.parent === window)
+        #expect(sidebar.isVisible)
+    }
+
+    private func expectMiniaturized(_ expected: Bool, window: NSWindow) async throws {
+        // 最小化与还原由 WindowServer 动画异步完成。
+        for _ in 0..<100 {
+            if window.isMiniaturized == expected, window.isVisible != expected { return }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(window.isMiniaturized == expected)
+        #expect(window.isVisible != expected)
     }
 
     @Test func confirmClosingPlayingAudioDefaultsOnAndPersists() {

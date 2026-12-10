@@ -409,22 +409,39 @@ public class FloatingWindowController: NSWindowController, NSWindowDelegate {
         super.close()
     }
 
-    private(set) var isHiddenForBackgroundAudio = false
+    private var minimizeAfterFullScreenExit = false
 
-    /// 隐藏时先拆除伴随窗口和监听，防止后台状态更新重新显示导航面板。
-    func hideFoil(keepingAudioPlaying: Bool = false) {
-        isHiddenForBackgroundAudio = keepingAudioPlaying
+    var canMinimizeFoil: Bool {
+        guard let window else { return false }
+        return window.isVisible && !NSApp.isHidden
+            && !window.isMiniaturized && !isTransitioningFullScreen && window.attachedSheet == nil
+    }
+
+    func minimizeFoil() {
+        guard canMinimizeFoil else { return }
+        if appState.isFullScreen {
+            minimizeAfterFullScreenExit = true
+            toggleFullScreen()
+        } else {
+            window?.miniaturize(nil)
+        }
+    }
+
+    /// 自动化仍可将单箔移出窗口列表，稍后通过同一控制器显示。
+    func hideFoil() {
         prepareForApplicationHide()
         window?.orderOut(nil)
     }
 
-    /// Dock 恢复同一窗口，保留原来的内容、位置和播放会话。
-    func restoreBackgroundAudioFoil() {
-        guard isHiddenForBackgroundAudio else { return }
-        isHiddenForBackgroundAudio = false
-        showWindow(nil)
-        window?.makeKeyAndOrderFront(nil)
-        restoreAfterApplicationUnhide()
+    public override func showWindow(_ sender: Any?) {
+        if window?.isMiniaturized == true { window?.deminiaturize(sender) }
+        super.showWindow(sender)
+    }
+
+    func requestUserClose() {
+        if let delegate = NSApp.delegate as? AppDelegate,
+           !delegate.confirmClosingPlayingAudio(for: self) { return }
+        close()
     }
 
     /// ⌘H 前停掉 hover 监听并拆掉目录伴随窗口，避免隐藏后再被 orderFront 拉回来。
@@ -827,9 +844,17 @@ public class FloatingWindowController: NSWindowController, NSWindowDelegate {
                 if let targetId = notification.userInfo?["id"] as? UUID,
                    (targetId == self.appState.id || targetId == self.appState.readingState.id) {
                     DispatchQueue.main.async {
-                        self.close()
+                        self.requestUserClose()
                     }
                 }
+            }
+            .store(in: &cancellables)
+
+        NotificationCenter.default.publisher(for: .shouldMinimizeWindow)
+            .sink { [weak self] notification in
+                guard let self, let id = notification.userInfo?["id"] as? UUID,
+                      id == self.appState.id || id == self.appState.readingState.id else { return }
+                DispatchQueue.main.async { self.minimizeFoil() }
             }
             .store(in: &cancellables)
 
@@ -1290,7 +1315,7 @@ public class FloatingWindowController: NSWindowController, NSWindowDelegate {
 
     private func updateNavigatorPanelVisibility() {
         updatePointerScrollMonitor()
-        guard let window, window.isVisible, !NSApp.isHidden else { return }
+        guard let window, window.isVisible, !window.isMiniaturized, !NSApp.isHidden else { return }
         if appState.isFullScreen || isTransitioningFullScreen {
             pendingNavigatorPanelHide?.cancel()
             pendingNavigatorPanelHide = nil
@@ -2093,6 +2118,15 @@ public class FloatingWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: - NSWindowDelegate
 
+    public func windowWillMiniaturize(_ notification: Notification) {
+        // 子侧栏和置顶光晕随主窗收起，恢复时再按现有侧栏模式重建。
+        prepareForApplicationHide()
+    }
+
+    public func windowDidDeminiaturize(_ notification: Notification) {
+        updateNavigatorPanelVisibility()
+    }
+
     public func windowDidBecomeKey(_ notification: Notification) {
         let modifiers = NSEvent.modifierFlags.intersection(.deviceIndependentFlagsMask)
         appState.isCommandKeyPressed = modifiers.contains(.command)
@@ -2175,7 +2209,12 @@ public class FloatingWindowController: NSWindowController, NSWindowDelegate {
             appState.windowFrame = windowedFrameDescriptorBeforeFullScreen
         }
         self.windowedFrameDescriptorBeforeFullScreen = nil
-        updateNavigatorPanelVisibility()
+        if minimizeAfterFullScreenExit {
+            minimizeAfterFullScreenExit = false
+            DispatchQueue.main.async { [weak self] in self?.minimizeFoil() }
+        } else {
+            updateNavigatorPanelVisibility()
+        }
     }
 
     public func windowDidFailToEnterFullScreen(_ window: NSWindow) {
@@ -2191,6 +2230,7 @@ public class FloatingWindowController: NSWindowController, NSWindowDelegate {
     }
 
     public func windowDidFailToExitFullScreen(_ window: NSWindow) {
+        minimizeAfterFullScreenExit = false
         isTransitioningFullScreen = false
         appState.isFullScreen = true
         updateWindowShadow()

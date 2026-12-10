@@ -13,6 +13,7 @@ extension Notification.Name {
     public static let shouldFitImageToWindowWidth = Notification.Name("shouldFitImageToWindowWidth")
     public static let shouldZoomIn = Notification.Name("shouldZoomIn")
     public static let shouldCloseWindow = Notification.Name("shouldCloseWindow")
+    static let shouldMinimizeWindow = Notification.Name("shouldMinimizeWindow")
     public static let shouldFitWindowToImage = Notification.Name("shouldFitWindowToImage")
     public static let shouldResizeWindowWithPinch = Notification.Name("shouldResizeWindowWithPinch")
     public static let shouldEndWindowPinchResize = Notification.Name("shouldEndWindowPinchResize")

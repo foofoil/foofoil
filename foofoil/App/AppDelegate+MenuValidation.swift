@@ -256,8 +256,9 @@ extension AppDelegate: NSMenuItemValidation, NSMenuDelegate {
         if menuItem.action == #selector(resetContentAction) {
             return activeAppState?.isBlank == false
         }
-        if menuItem.action == #selector(hideCurrentFoilAction) {
-            return activeWindowController?.window?.isVisible == true
+        if menuItem.action == #selector(minimizeWindowAction) {
+            if let controller = activeWindowController { return controller.canMinimizeFoil }
+            return NSApp.keyWindow?.standardWindowButton(.miniaturizeButton)?.isEnabled == true
         }
 
         if menuItem.action == #selector(moveToNextScreenAction) {

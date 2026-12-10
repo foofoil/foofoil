@@ -65,11 +65,11 @@ extension AppDelegate {
         appMenu.addItem(NSMenuItem.separator())
 
         let hideItem = NSMenuItem(
-            title: NSLocalizedString("Hide All Foils", comment: ""),
+            title: String(format: NSLocalizedString("Hide %@", comment: ""), appName),
             action: #selector(NSApplication.hide(_:)),
             keyEquivalent: "h"
         )
-        hideItem.keyEquivalentModifierMask = [.command, .shift]
+        hideItem.target = NSApp
         hideItem.withSymbol("eye.slash")
         appMenu.addItem(hideItem)
 
@@ -78,6 +78,7 @@ extension AppDelegate {
             action: #selector(NSApplication.hideOtherApplications(_:)),
             keyEquivalent: "h"
         )
+        hideOthersItem.target = NSApp
         hideOthersItem.keyEquivalentModifierMask = [.command, .option]
         hideOthersItem.withSymbol("eye.slash.fill")
         appMenu.addItem(hideOthersItem)
@@ -627,15 +628,14 @@ extension AppDelegate {
         windowMenu.addItem(showAllFoilsItem)
 
 
-        // 单箔隐藏与应用级隐藏使用不同键位，隐藏后仍可从总览恢复。
-        let hideAppItem = NSMenuItem(
-            title: NSLocalizedString("Hide Current Foil", comment: ""),
-            action: #selector(hideCurrentFoilAction),
-            keyEquivalent: "h"
+        let minimizeItem = NSMenuItem(
+            title: NSLocalizedString("Minimize", comment: ""),
+            action: #selector(minimizeWindowAction),
+            keyEquivalent: "m"
         )
-        hideAppItem.target = self
-        hideAppItem.withSymbol("eye.slash")
-        windowMenu.addItem(hideAppItem)
+        minimizeItem.target = self
+        minimizeItem.withSymbol("minus.circle")
+        windowMenu.addItem(minimizeItem)
 
         windowMenu.addItem(NSMenuItem.separator())
 
