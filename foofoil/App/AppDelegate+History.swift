@@ -13,56 +13,6 @@ import WebKit
 extension AppDelegate {
     // MARK: - History Management
 
-    public func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
-        let dockMenu = NSMenu()
-
-        let configs = HistoryRepository.shared.recent(limit: 30).filter { SettingsStore.shared.appleMusicLibraryEnabled || $0.appleMusicReference == nil }
-
-        if configs.isEmpty {
-            let noHistoryItem = NSMenuItem(title: NSLocalizedString("No History", comment: ""), action: nil, keyEquivalent: "")
-            noHistoryItem.withSymbol("clock")
-            noHistoryItem.isEnabled = false
-            dockMenu.addItem(noHistoryItem)
-        } else {
-            for config in configs.prefix(10) {
-                var title = config.historyMenuDisplayName
-
-                if title.isEmpty {
-                    title = NSLocalizedString("Untitled Note", comment: "")
-                }
-
-                if let shortcut = HistoryGlobalShortcuts.shared.shortcuts[config.id] {
-                    title += "    \(shortcut.displayString)"
-                }
-                let item = NSMenuItem(title: title, action: #selector(openHistoryItemAction(_:)), keyEquivalent: "")
-                item.keyEquivalentModifierMask = []
-                item.withSymbol(config.historyMenuSymbolName)
-                item.representedObject = config
-                item.target = self
-                dockMenu.addItem(item)
-            }
-        }
-
-        dockMenu.addItem(NSMenuItem.separator())
-
-        let overviewItem = NSMenuItem(title: NSLocalizedString("Foil Overview", comment: ""), action: #selector(showAllFoilsAction), keyEquivalent: "")
-        overviewItem.withSymbol("rectangle.grid.2x2")
-        overviewItem.target = self
-        dockMenu.addItem(overviewItem)
-
-        let newFoilItem = NSMenuItem(title: NSLocalizedString("New foofoil", comment: ""), action: #selector(newWindowAction), keyEquivalent: "")
-        newFoilItem.withSymbol("plus.rectangle.on.rectangle")
-        newFoilItem.target = self
-        dockMenu.addItem(newFoilItem)
-
-        let incognitoItem = NSMenuItem(title: NSLocalizedString("New Incognito Foil", comment: ""), action: #selector(newIncognitoWindowAction), keyEquivalent: "")
-        incognitoItem.withImage(IncognitoFoilIcon.menuImage)
-        incognitoItem.target = self
-        dockMenu.addItem(incognitoItem)
-
-        return dockMenu
-    }
-
     public func updateHistoryMenu(preloadedConfigs: [WindowConfig]? = nil) {
         guard let historyMenu = historyMenu else { return }
         historyMenu.removeAllItems()

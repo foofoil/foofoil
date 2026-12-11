@@ -851,6 +851,36 @@ struct FoofoilTests {
         #expect(AudioMetadataLoader.formatDuration(3723) == "1:02:03")
     }
 
+    @Test(arguments: ["aac", "m4a"])
+    func testAACMetadataIncludesBitRate(fileExtension: String) async throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension(fileExtension)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 44_100))
+        buffer.frameLength = buffer.frameCapacity
+        let samples = try #require(buffer.floatChannelData)[0]
+        for frame in 0..<Int(buffer.frameLength) {
+            samples[frame] = 0.25 * sin(Float(frame) * 2 * .pi * 440 / 44_100)
+        }
+        do {
+            let file = try AVAudioFile(forWriting: url, settings: [
+                AVFormatIDKey: kAudioFormatMPEG4AAC,
+                AVSampleRateKey: 44_100,
+                AVNumberOfChannelsKey: 1,
+                AVEncoderBitRateKey: 64_000
+            ])
+            try file.write(from: buffer)
+        }
+
+        let info = await AudioMetadataLoader.load(from: url, includeArtwork: false)
+        #expect(info.codecName == "AAC")
+        let bitRate = try #require(info.bitRate)
+        #expect(bitRate.isFinite && bitRate > 0)
+    }
+
     @Test func testFLACBitDepthReadsStreamInfoHeader() {
         var header = Data("fLaC".utf8)
         header.append(0) // 最后一个元数据块标识 + STREAMINFO 类型
@@ -1548,6 +1578,32 @@ struct FoofoilTests {
         #expect(!actions.contains(#selector(AppDelegate.showHistorySearchAction)))
         // 清除历史属于破坏性操作，不再出现在程序坞菜单中。
         #expect(!actions.contains(#selector(AppDelegate.clearHistoryAction)))
+    }
+
+    @Test func dockMenuListsOnlyOpenFoils() throws {
+        let delegate = AppDelegate()
+        let history = WindowConfig(id: UUID(), text: "History-only foil")
+        let repository = HistoryRepository.shared
+        try #require(repository.upsert(history))
+        defer { repository.remove(id: history.id) }
+
+        // 模拟已打开的无痕箔片，它没有对应的历史记录。
+        let state = AppState(isIncognito: true)
+        state.text = "Open foil"
+        let controller = FloatingWindowController(appState: state)
+        delegate.windowControllers.append(controller)
+        defer { controller.close() }
+
+        let menu = try #require(delegate.applicationDockMenu(NSApplication.shared))
+        let foilItems = menu.items.filter { $0.action == #selector(AppDelegate.activateDockFoilAction(_:)) }
+        #expect(foilItems.map(\.title) == ["Open foil"])
+        #expect((foilItems.first?.representedObject as? FloatingWindowController) === controller)
+        #expect(!menu.items.contains { $0.action == #selector(AppDelegate.openHistoryItemAction(_:)) })
+
+        delegate.windowControllers.removeAll()
+        let emptyMenu = try #require(delegate.applicationDockMenu(NSApplication.shared))
+        #expect(emptyMenu.items.allSatisfy { !$0.isSeparatorItem && $0.representedObject == nil })
+        #expect(emptyMenu.numberOfItems == 3)
     }
 
     @Test func blankFoilRecentHistoryShortcutMatchesNumberKeys() throws {

@@ -12,6 +12,58 @@ import FoofoilExtensionKit
 
 
 extension AppDelegate {
+    // MARK: - Dock Menu
+
+    public func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let dockMenu = NSMenu()
+
+        // 使用当前窗口列表，保留已最小化且仍可恢复的箔片。
+        for controller in windowControllers where controller.window != nil {
+            let config = controller.appState.toConfig()
+            let title = config.historyMenuDisplayName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let item = NSMenuItem(
+                title: title.isEmpty ? NSLocalizedString("Untitled Note", comment: "") : title,
+                action: #selector(activateDockFoilAction(_:)),
+                keyEquivalent: ""
+            )
+            if controller.appState.isIncognito {
+                item.withImage(IncognitoFoilIcon.menuImage)
+            } else {
+                item.withSymbol(config.historyMenuSymbolName)
+            }
+            item.representedObject = controller
+            item.target = self
+            dockMenu.addItem(item)
+        }
+
+        if dockMenu.numberOfItems > 0 {
+            dockMenu.addItem(NSMenuItem.separator())
+        }
+
+        let overviewItem = NSMenuItem(title: NSLocalizedString("Foil Overview", comment: ""), action: #selector(showAllFoilsAction), keyEquivalent: "")
+        overviewItem.withSymbol("rectangle.grid.2x2")
+        overviewItem.target = self
+        dockMenu.addItem(overviewItem)
+
+        let newFoilItem = NSMenuItem(title: NSLocalizedString("New foofoil", comment: ""), action: #selector(newWindowAction), keyEquivalent: "")
+        newFoilItem.withSymbol("plus.rectangle.on.rectangle")
+        newFoilItem.target = self
+        dockMenu.addItem(newFoilItem)
+
+        let incognitoItem = NSMenuItem(title: NSLocalizedString("New Incognito Foil", comment: ""), action: #selector(newIncognitoWindowAction), keyEquivalent: "")
+        incognitoItem.withImage(IncognitoFoilIcon.menuImage)
+        incognitoItem.target = self
+        dockMenu.addItem(incognitoItem)
+
+        return dockMenu
+    }
+
+    @objc func activateDockFoilAction(_ sender: NSMenuItem) {
+        guard let controller = sender.representedObject as? FloatingWindowController,
+              windowControllers.contains(where: { $0 === controller }) else { return }
+        activateWindow(controller)
+    }
+
     // MARK: - Menu Bar Setup
 
     @objc func restoreMenuItemImages(_ notification: Notification) {

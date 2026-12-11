@@ -118,12 +118,17 @@ nonisolated enum AudioMetadataLoader {
             await applyMetadata(metadata, to: &info, includeArtwork: includeArtwork)
 
             if let tracks = try? await asset.loadTracks(withMediaType: .audio), let track = tracks.first {
-                if let rate = try? await track.load(.estimatedDataRate), rate > 0 {
+                if let rate = try? await track.load(.estimatedDataRate), rate.isFinite, rate > 0 {
                     info.bitRate = Double(rate)
                 }
                 if let descriptions = try? await track.load(.formatDescriptions) {
                     applyFormatDescriptions(descriptions, to: &info)
                 }
+            }
+            let format = info.codecName ?? info.formatName
+            if info.bitRate == nil, format == "AAC" || format == "MP3" {
+                // 裸 AAC 的 AVAsset 音轨可能返回 0；从压缩音频数据读取码率。
+                info.bitRate = bitRateFromAudioFile(url)
             }
             if info.bitDepth == nil {
                 info.bitDepth = flacBitDepth(for: url)
@@ -267,6 +272,21 @@ nonisolated enum AudioMetadataLoader {
         let frames = file.length
         guard sampleRate > 0, frames > 0 else { return nil }
         return makeTiming(duration: Double(frames) / sampleRate, sampleRate: sampleRate, sampleCount: frames)
+    }
+
+    private static func bitRateFromAudioFile(_ url: URL) -> Double? {
+        var fileID: AudioFileID?
+        guard AudioFileOpenURL(url as CFURL, .readPermission, 0, &fileID) == noErr, let fileID else {
+            return nil
+        }
+        defer { AudioFileClose(fileID) }
+
+        var rate: UInt32 = 0
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        guard AudioFileGetProperty(fileID, kAudioFilePropertyBitRate, &size, &rate) == noErr, rate > 0 else {
+            return nil
+        }
+        return Double(rate)
     }
 
     private static func timingFromAudioFile(_ url: URL) -> AudioPlaybackTiming? {
@@ -609,10 +629,10 @@ nonisolated enum AudioMetadataLoader {
 
     private static func displayName(forCodec codec: String) -> String? {
         switch codec.lowercased() {
-        case "aac", "mp4a": return "AAC"
+        case "aac", "aach", "aacl", "aace", "aacf", "aacg", "aacp", "aacs", "mp4a": return "AAC"
         case "alac": return "ALAC"
         case "flac": return "FLAC"
-        case ".mp3", "mp3 ": return "MP3"
+        case ".mp3", "mp3": return "MP3"
         case "lpcm", "twos", "sowt": return "PCM"
         case "ima4": return "IMA"
         default: return nil
