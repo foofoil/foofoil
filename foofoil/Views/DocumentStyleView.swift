@@ -324,6 +324,7 @@ struct DocumentStyleView: View {
 
                     Button(NSLocalizedString("Default", comment: "")) {
                         appState.documentFontName = nil
+                        if let catalog { selectedFamily = resolvedFamily(in: catalog) }
                     }
                     .disabled(appState.documentFontName == nil)
                 }
@@ -583,8 +584,8 @@ struct DocumentStyleView: View {
     }
 
     private func resolvedFamily(in catalog: DocumentFontCatalog.Catalog) -> String? {
-        guard let name = appState.documentFontName, let font = NSFont(name: name, size: 12) else { return nil }
-        return font.familyName.flatMap { family in
+        guard appState.documentFontName != nil || appState.terminalConfiguration != nil else { return nil }
+        return appState.documentFont(size: 12).familyName.flatMap { family in
             catalog.families.contains { $0.name == family } ? family : nil
         }
     }

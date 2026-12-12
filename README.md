@@ -142,7 +142,7 @@ Start with `foil guide`; `foil schema` provides the offline contract and `foil c
 
 Choose **File → Open Terminal…** to create an interactive zsh / bash terminal with a working directory, environment variables, and a trusted startup script. Run SSH, Vim, or other terminal programs with the same pinning, opacity, positioning shortcuts, and document style controls as other foils.
 
-Hiding keeps tasks running; closing active tasks requires confirmation. Reopening from history creates a new session and executes its saved optional script. Automatic app restoration waits for user startup and does not execute scripts. Ordinary terminals retain up to 500 lines / 128 KiB of read-only previous output; incognito terminals do not persist these records. See the [usage guide](docs/terminal-foil-usage.zh-CN.md) (Chinese) for details.
+Hiding keeps tasks running; closing active tasks requires confirmation. Reopening from history creates a new session and executes its saved optional script. Automatic app restoration waits for user startup and does not execute scripts. The terminal sidebar groups output by session and follows the selected theme. ⌘F also searches saved sessions. In supported local shells, a button beside a recorded command inserts it at the current prompt for editing. Ordinary terminals retain up to 500 lines and 128 KiB in total. Incognito terminals do not save session history. See the [usage guide](docs/terminal-foil-usage.zh-CN.md) (Chinese) for details.
 
 ## Read, Preview, and Save
 

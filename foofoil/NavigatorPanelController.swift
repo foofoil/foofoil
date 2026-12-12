@@ -11,6 +11,7 @@ import FoofoilExtensionKit
 
 /// 伴随窗口用 NSWindow 而不是 NSPanel：NSPanel 默认 canHide=false，作子窗口会阻止宿主箔 ⌘H 隐藏，并挡住后续新建的箔。
 final class NavigatorPanel: NSWindow {
+    private var terminalHistoryCursor = TerminalHistoryCursor()
     weak var navigationState: AppState?
     var onDeleteSelected: (() -> Void)?
     var handleKeyDown: ((NSEvent) -> Bool)?
@@ -26,7 +27,15 @@ final class NavigatorPanel: NSWindow {
     }
 
     override func sendEvent(_ event: NSEvent) {
-        defer { (parent as? FloatingWindow)?.refreshWindowMoveCursor() }
+        defer {
+            if navigationState?.terminalSession != nil {
+                terminalHistoryCursor.update(
+                    in: self, event: event,
+                    suppressed: KeyboardShortcut.effectiveModifiers(for: event).contains(.command)
+                )
+            }
+            (parent as? FloatingWindow)?.refreshWindowMoveCursor()
+        }
         if (parent as? FloatingWindow)?.handleIncognitoShortcut(event) == true { return }
         if let foil = parent as? FloatingWindow {
             // 三指移箔期间不让侧栏列表同时滚动；普通双指滚动仍按原路径派发。
@@ -172,6 +181,7 @@ final class NavigatorPanelController: NSWindowController {
         panel.hasShadow = true
         panel.isReleasedWhenClosed = false
         panel.isMovableByWindowBackground = true
+        panel.acceptsMouseMovedEvents = true
         panel.hidesOnDeactivate = false
         panel.canHide = true
         panel.level = .normal

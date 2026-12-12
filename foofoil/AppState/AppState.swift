@@ -170,6 +170,14 @@ public class AppState: NSObject, ObservableObject, Identifiable {
             return result
         }
     }
+    var hasNavigatorPanel: Bool { terminalSession != nil || !navigatorContributions.isEmpty }
+    @Published var isTerminalHistoryMatchVisible = false
+    @Published var isTerminalHistoryConfirmationPresented = false
+
+    var keepsTerminalHistoryVisible: Bool {
+        isTerminalHistoryMatchVisible || isTerminalHistoryConfirmationPresented
+    }
+
     private var availableNavigatorContributions: [NavigatorContribution] {
         if let archiveSession { return archiveSession.displayedContributions }
         if isPDFDocument, let pdfNavigator, pdfNavigator.url == imageURL { return pdfNavigator.contributions }
@@ -257,8 +265,8 @@ public class AppState: NSObject, ObservableObject, Identifiable {
     /// 覆盖层与播放控制条共用实际显隐条件，避免侧栏隐藏后仍预留空白。
     /// 调宽期间强制可见：拖拽中指针会随边缘移出面板，否则悬停判定会误把面板收起。
     var isFullScreenNavigatorVisible: Bool {
-        isFullScreen && !navigatorContributions.isEmpty && !isNavigatorHiddenForVideoInactivity
-            && (navigatorPanelVisibilityMode == .always
+        isFullScreen && hasNavigatorPanel && !isNavigatorHiddenForVideoInactivity
+            && (keepsTerminalHistoryVisible || navigatorPanelVisibilityMode == .always
                 || (navigatorPanelVisibilityMode == .onHover
                     && (isNavigatorPanelExplicitlyVisible || isNavigatorPanelHovered || isNavigatorEdgeHovered
                         || isNavigatorSearchActive || isAdjustingNavigatorPanelWidth)))

@@ -240,6 +240,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
                         if config.terminalConfiguration != nil,
                            let latest = HistoryRepository.shared.config(id: config.id) {
                             config.terminalScrollback = latest.terminalScrollback
+                            config.terminalHistory = latest.terminalHistory
                         }
                         if SettingsStore.shared.automaticallyRemoveMissingHistory, config.resolvingFileReferences().missing {
                             HistoryManager.shared.removeFromHistory(config, preservingLegacyBody: true)

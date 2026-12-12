@@ -28,6 +28,14 @@ nonisolated public final class HistoryRepository: @unchecked Sendable {
         catch { NSLog("历史保存失败：%@", error.localizedDescription); return false }
     }
 
+    func replaceTerminalHistory(id: UUID, records: [TerminalHistoryRecord]) -> Bool {
+        mutationLock.lock()
+        defer { mutationLock.unlock() }
+        guard !deletedIDs.contains(id), let database else { return false }
+        do { try database.replaceTerminalHistory(id: id, records: records); return true }
+        catch { NSLog("终端历史清除失败：%@", error.localizedDescription); return false }
+    }
+
     func fileCheckBatch(after id: UUID?, limit: Int = 32) -> [WindowConfig] {
         (try? database?.fileCheckBatch(after: id, limit: limit)) ?? []
     }

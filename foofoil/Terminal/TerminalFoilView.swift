@@ -12,18 +12,9 @@ struct TerminalFoilView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let previous = session.previousOutput {
-                VStack(spacing: 0) {
-                    TerminalPreviousOutputView(search: appState.contentSearch, isHidden: $session.isPreviousOutputHidden, previousOutput: previous, showsNewSession: session.state != .waiting,
-                        onClear: { appState.clearPreviousTerminalOutput() })
-                }
-                    .id(session.id)
-                    // 历史记录的标题及关闭按钮必须位于搜索栏下方。
-                    .padding(.top, search.isPresented && !session.isPreviousOutputHidden ? 40 : 0)
-            }
             if session.state != .waiting {
                 TerminalSurface(session: session, font: appState.documentFont(size: CGFloat(appState.textFontSize)),
-                    foregroundColor: appState.documentTextColor, backgroundColor: appState.contentBackgroundColor, isSearching: search.isPresented && (session.previousOutput == nil || session.isPreviousOutputHidden))
+                    foregroundColor: appState.documentTextColor, backgroundColor: appState.contentBackgroundColor, isSearching: search.isPresented)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             switch session.state {
@@ -58,89 +49,6 @@ struct TerminalFoilView: View {
         .padding(8)
         .foregroundStyle(Color(nsColor: appState.documentTextColor ?? .textColor))
         .background(Color(nsColor: appState.contentBackgroundColor ?? .textBackgroundColor))
-    }
-}
-
-private struct TerminalPreviousOutputView: View {
-    @ObservedObject var search: FoilContentSearch
-    @Binding var isHidden: Bool
-    @State private var expandedBeforeSearch = false
-    let previousOutput: String
-    let showsNewSession: Bool
-    let onClear: () -> Void
-    @State private var confirmsClear = false
-    @State private var isExpanded = false
-    @State private var preparedOutput: AttributedString?
-
-    var body: some View {
-        if !isHidden {
-            VStack(spacing: 8) {
-                HStack {
-                    Button {
-                        isExpanded.toggle()
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                            Text("Terminal Previous Output")
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityValue(isExpanded ? Text("Expanded") : Text("Collapsed"))
-                    Spacer()
-                    Button { confirmsClear = true } label: {
-                        Image(systemName: "trash")
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text("Clear Previous Terminal Output"))
-                    .help("Clear Previous Terminal Output")
-                    Button {
-                        // 仅隐藏当前视图；会话快照仍保留，下次从历史打开时重新显示。
-                        isHidden = true
-                        search.refreshSurface()
-                    } label: {
-                        Image(systemName: "xmark")
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text("Hide Previous Terminal Output"))
-                    .help("Hide Previous Terminal Output")
-                }
-                if isExpanded {
-                    Group {
-                        if let preparedOutput {
-                            ReadOnlyTextView(text: String(preparedOutput.characters), font: .monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular), textColor: nil, lineHeightMultiple: nil, paragraphSpacingMultiple: nil)
-                        } else {
-                            ProgressView("Loading...").controlSize(.small)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        }
-                    }
-                    .frame(height: 150)
-                    .task {
-                        guard preparedOutput == nil else { return }
-                        // 先让加载状态参与绘制，再准备只读文本；收起或隐藏时任务自动取消。
-                        await Task.yield()
-                        guard !Task.isCancelled else { return }
-                        preparedOutput = AttributedString(previousOutput)
-                    }
-                }
-            }
-            .padding(8)
-            .onChange(of: search.isPresented, initial: true) { _, active in
-                if active { expandedBeforeSearch = isExpanded; isExpanded = true }
-                else { isExpanded = expandedBeforeSearch }
-            }
-            .alert("Clear Previous Terminal Output", isPresented: $confirmsClear) {
-                Button("Clear Previous Terminal Output Confirm", role: .destructive) { onClear() }
-                Button("Cancel", role: .cancel) { }
-            } message: {
-                Text("Clear Previous Terminal Output Message")
-            }
-            Divider()
-            if showsNewSession {
-                Text("Terminal New Session").font(.caption).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(6)
-            }
-        }
     }
 }
 
@@ -190,27 +98,53 @@ final class TerminalSearchViewport: NSView {
 }
 
 extension AppState {
+    var relatedTerminalSessions: [TerminalSession] {
+        let controllers = (NSApp.delegate as? AppDelegate)?.windowControllers ?? []
+        let peers = controllers.map(\.appState)
+            .filter { $0 !== self && $0.id == id && $0.isIncognito == isIncognito }
+        return [terminalSession].compactMap { $0 } + peers.compactMap(\.terminalSession)
+    }
+
+    func completedTerminalHistory(_ records: [TerminalHistoryRecord]) -> [TerminalHistoryRecord] {
+        let activeIDs = Set(relatedTerminalSessions.filter(\.isHistoryCheckpointActive).map(\.id))
+        return records.filter { !activeIDs.contains($0.id) }
+    }
+
     func clearPreviousTerminalOutput() {
+        removeTerminalHistoryRecord(nil)
+    }
+
+    /// 只移除选中的旧会话，并同步数据库、已打开的箔片和恢复配置。
+    func removeTerminalHistoryRecord(_ recordID: String?) {
         guard let terminalSession else { return }
-        // 同一历史项可能有多个窗口；一并移除旧快照，避免其他窗口的自动保存把它写回。
-        let peers = (NSApp.delegate as? AppDelegate)?.windowControllers.map(\.appState)
-            .filter { $0.id == id && $0.isIncognito == isIncognito } ?? []
-        for peer in peers { peer.terminalSession?.clearPreviousOutput() }
-        terminalSession.clearPreviousOutput()
-        saveState()
+        let sessions = relatedTerminalSessions
+        let currentIDs = Set(sessions.map(\.id))
+        if let recordID, currentIDs.contains(recordID) { return }
+        let saved = isIncognito ? nil : HistoryRepository.shared.config(id: id)
+        let records = saved.map { $0.terminalHistory ?? TerminalHistoryRecord.legacy($0.terminalScrollback) }
+            ?? terminalSession.previousHistory
+        let remaining = records.filter { record in
+            currentIDs.contains(record.id) || (recordID != nil && record.id != recordID)
+        }
+        let checkpoints = sessions.compactMap { session -> TerminalHistoryRecord? in
+            guard session.configuration.ssh == nil || session.hasConnected else { return nil }
+            return session.currentHistoryRecord
+        }
+        let retained = TerminalHistoryRecord.merged(remaining, with: checkpoints)
+        guard isIncognito || HistoryRepository.shared.replaceTerminalHistory(id: id, records: retained) else { return }
+        let completed = retained.filter { !currentIDs.contains($0.id) }
+        for session in sessions { session.updatePreviousHistory(completed) }
         guard !isIncognito else { return }
-        let snapshot = terminalSession.outputSnapshot
-        // 恢复配置也可能保留快照副本，必须同时清除，不能只隐藏当前视图。
-        SettingsStore.shared.windowConfigs = SettingsStore.shared.windowConfigs.map { config in
+        let update: (WindowConfig) -> WindowConfig = { config in
+            guard config.id == self.id else { return config }
             var updated = config
-            if updated.id == id { updated.terminalScrollback = snapshot }
+            updated.terminalScrollback = nil
+            updated.terminalHistory = retained
             return updated
         }
-        SettingsStore.shared.lastOpenWindowConfigs = SettingsStore.shared.lastOpenWindowConfigs.map { config in
-            var updated = config
-            if updated.id == id { updated.terminalScrollback = snapshot }
-            return updated
-        }
+        SettingsStore.shared.windowConfigs = SettingsStore.shared.windowConfigs.map(update)
+        SettingsStore.shared.lastOpenWindowConfigs = SettingsStore.shared.lastOpenWindowConfigs.map(update)
+        HistoryManager.shared.refresh()
     }
 
     func startTerminalForExplicitOpen() {
@@ -244,12 +178,13 @@ extension AppState {
         }
     }
     func prepareTerminal(_ configuration: TerminalLaunchConfiguration, start: Bool) {
-        let previous = isIncognito ? nil : terminalSession?.outputSnapshot
+        if terminalSession?.hasStarted == true { saveState() }
+        let previous = isIncognito ? nil : terminalSession?.historySnapshot
         terminalSession?.onOutputSnapshotChanged = nil
         terminalSession?.stop()
         terminalConfiguration = configuration
         applyDefaultDocumentThemeIfNeeded()
-        terminalSession = TerminalSession(configuration: configuration, previousOutput: previous)
+        terminalSession = TerminalSession(configuration: configuration, history: previous)
         configureTerminalSnapshotSaving()
         if start { terminalSession?.start() }
         saveState()

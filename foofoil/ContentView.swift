@@ -477,7 +477,6 @@ struct FoilContentView: View {
             if appState.terminalConfiguration != nil {
                 Button {
                     appState.terminalSession?.clearContent()
-                    appState.clearPreviousTerminalOutput()
                 } label: {
                     Label(NSLocalizedString("Clear Terminal Content", comment: ""), systemImage: "clear")
                 }

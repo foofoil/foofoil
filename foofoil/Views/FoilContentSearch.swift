@@ -16,6 +16,9 @@ final class FoilContentSearch: ObservableObject {
     @Published private(set) var isSearching = false
     @Published private(set) var failed = false
     @Published private(set) var focusRequest = 0
+    @Published private(set) var terminalHistoryMatch: TerminalHistoryMatch?
+    private var terminalHistoryMatches: [TerminalHistoryMatch] = []
+    private var lastTerminalHistory: [TerminalHistoryRecord] = []
     weak var owner: AppState?
     weak var rootView: NSView?
     weak var inputField: NSSearchField?
@@ -52,7 +55,14 @@ final class FoilContentSearch: ObservableObject {
     private weak var agentRoot: NSView?
     func agentBindRoot(_ root: NSView?) { agentRoot = root }
     private var agentWeb: WKWebView? { agentRoot.flatMap { Self.descendants($0).compactMap { $0 as? WKWebView }.first } }
-    private var agentText: NSTextView? { agentRoot.flatMap { Self.descendants($0).compactMap { $0 as? NSTextView }.first { !$0.isFieldEditor && $0.identifier?.rawValue != "foil-search-field" } } }
+    private var agentText: NSTextView? {
+        agentRoot.flatMap {
+            Self.descendants($0).compactMap { $0 as? NSTextView }.first {
+                !$0.isFieldEditor && $0.identifier?.rawValue != "foil-search-field"
+                    && !($0.enclosingScrollView is TerminalHistoryScrollView)
+            }
+        }
+    }
     var agentCanReadRendered: Bool { agentWeb != nil || agentText != nil }
 
     func agentStopLoading() { agentWeb?.stopLoading() }
@@ -168,6 +178,9 @@ final class FoilContentSearch: ObservableObject {
         reader?.cancel()
         reader = nil
         isSearching = false
+        selectTerminalHistoryMatch(nil)
+        terminalHistoryMatches = []
+        lastTerminalHistory = []
         clearHighlights(removeLayout: true)
         count = 0
         current = 0
@@ -197,23 +210,24 @@ final class FoilContentSearch: ObservableObject {
         let views = Self.descendants(rootView)
         let pdf = views.compactMap { $0 as? PDFView }.first
         let web = views.compactMap { $0 as? WKWebView }.first
-        // 隐藏状态先于 SwiftUI 移除原生视图生效，避免关闭后仍把残留的历史视图纳入搜索。
-        let text = owner?.terminalSession?.isPreviousOutputHidden == true ? nil : views.compactMap { $0 as? NSTextView }.first { !$0.isFieldEditor && $0.identifier?.rawValue != "foil-search-field" }
+        let text = owner?.terminalSession != nil ? nil : views.compactMap { $0 as? NSTextView }.first { !$0.isFieldEditor && $0.identifier?.rawValue != "foil-search-field" }
         let changed = pdfView !== pdf || webView !== web || textView !== text
         if changed {
             clearHighlights(removeLayout: true)
             pdfView = pdf; webView = web; textView = text
         }
         prepareTextInset()
-        // 历史记录的增删、折叠或隐藏也属于搜索正文变化，即使弱引用已随视图销毁而变成 nil。
-        let content = owner?.terminalSession.map { String(decoding: $0.view.getTerminal().getBufferAsData(), as: UTF8.self) + "\0" + (text?.string ?? "") } ?? text?.string ?? ""
+        let history = owner?.terminalSession?.previousHistory ?? []
+        let historyChanged = history != lastTerminalHistory
+        lastTerminalHistory = history
+        let content = owner?.terminalSession.map { String(decoding: $0.view.getTerminal().getBufferAsData(), as: UTF8.self) } ?? text?.string ?? ""
         let color = owner?.resolvedSearchHighlightHex ?? ""
         let urlChanged = web?.url != lastWebURL
         let finishedLoading = wasWebLoading && web?.isLoading == false
         wasWebLoading = web?.isLoading ?? false
         let contentChanged = content != lastContent
         let colorChanged = color != lastColor
-        if changed || contentChanged || colorChanged || urlChanged || finishedLoading {
+        if changed || historyChanged || contentChanged || colorChanged || urlChanged || finishedLoading {
             lastContent = content; lastColor = color; lastWebURL = web?.url
             if bookSessionID == owner?.extensionSession?.id, !bookMatches.isEmpty {
                 if finishedLoading || colorChanged || changed || urlChanged { applyWebMatch(scroll: finishedLoading) }
@@ -295,14 +309,21 @@ final class FoilContentSearch: ObservableObject {
         textRanges = []; pdfMatches = []; bookMatches = []
         let previousCurrent = current
         count = 0; current = 0
-        guard !query.isEmpty else { isSearching = false; return }
+        guard !query.isEmpty else { selectTerminalHistoryMatch(nil); isSearching = false; return }
         do {
             if let session = owner?.extensionSession, session.documentSearchSources != nil {
                 try await searchBook(session: session, revision: revision)
             } else if let terminal = owner?.terminalSession {
                 terminal.view.updateSearch(query: query, color: highlightColor)
-                if let text = textView { textRanges = Self.ranges(in: text.string, query: query); paintText() }
-                count = textRanges.count + terminal.view.searchHighlights.count
+                // 历史来自会话模型，独立于侧栏是否创建、展开或可见。
+                terminalHistoryMatches = terminal.previousHistory.flatMap { record in
+                    record.rows.flatMap { row in
+                        Self.ranges(in: row.text, query: query).map {
+                            TerminalHistoryMatch(recordID: record.id, rowID: row.id, range: $0)
+                        }
+                    }
+                }
+                count = terminal.view.searchHighlights.count + terminalHistoryMatches.count
             } else if let pdf = pdfView, let document = pdf.document {
                 // PDFKit 的异步扫描避免整本文档查找阻塞主线程。
                 pdfMatches = try await PDFSearchScanner.matches(in: document, query: query)
@@ -343,6 +364,10 @@ final class FoilContentSearch: ObservableObject {
             if !scroll { current = min(previousCurrent, max(0, count - 1)); paintText(); paintPDF() }
             isSearching = false
             if !scroll, count > 0 { applyWebMatch(scroll: false) }
+            if let terminal = owner?.terminalSession, !scroll || count == 0 {
+                let index = current - terminal.view.searchHighlights.count
+                selectTerminalHistoryMatch(terminalHistoryMatches.indices.contains(index) ? terminalHistoryMatches[index] : nil)
+            }
             if scroll && count > 0 { revealCurrent() }
         } catch {
             guard self.revision == revision, !Task.isCancelled else { return }
@@ -365,6 +390,12 @@ final class FoilContentSearch: ObservableObject {
     private func paintPDF() {
         for (index, selection) in pdfMatches.enumerated() { selection.color = highlightColor.withAlphaComponent(index == current ? 0.95 : 0.2) }
         pdfView?.highlightedSelections = pdfMatches
+    }
+
+    private func selectTerminalHistoryMatch(_ match: TerminalHistoryMatch?) {
+        if terminalHistoryMatch != match { terminalHistoryMatch = match }
+        let visible = match != nil
+        if owner?.isTerminalHistoryMatchVisible != visible { owner?.isTerminalHistoryMatchVisible = visible }
     }
 
     private func revealCurrent() {
@@ -390,9 +421,13 @@ final class FoilContentSearch: ObservableObject {
                 }
             } else { applyWebMatch(scroll: true) }
         } else if let terminal = owner?.terminalSession {
-            paintText()
-            if current < textRanges.count, let textView { textView.scrollRangeToVisible(textRanges[current]) }
-            else { terminal.view.revealSearchMatch(current - textRanges.count) }
+            let index = current - terminal.view.searchHighlights.count
+            if terminalHistoryMatches.indices.contains(index) {
+                selectTerminalHistoryMatch(terminalHistoryMatches[index])
+            } else {
+                selectTerminalHistoryMatch(nil)
+                terminal.view.revealSearchMatch(current)
+            }
         } else if let pdf = pdfView, pdfMatches.indices.contains(current) {
             paintPDF()
             pdf.go(to: pdfMatches[current])

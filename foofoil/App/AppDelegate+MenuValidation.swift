@@ -177,7 +177,7 @@ extension AppDelegate: NSMenuItemValidation, NSMenuDelegate {
         let isImageMode = appState.usesImagePresentation
         let isWebMode = appState.webURL != nil
         // 导航显示方式与换边项随导航内容显隐。
-        let navigatorItemsHidden = activeAppState?.navigatorContributions.isEmpty != false
+        let navigatorItemsHidden = activeAppState?.hasNavigatorPanel != true
         setNavigatorItemsHidden(navigatorItemsHidden, in: menu)
         setMenuItem(withAction: #selector(moveNavigatorToOppositeSideAction), in: menu, isHidden: navigatorItemsHidden)
 
@@ -324,10 +324,10 @@ extension AppDelegate: NSMenuItemValidation, NSMenuDelegate {
         }
 
         if menuItem.action == #selector(toggleTerminalHistoryAction) {
-            let session = activeReadingState?.terminalSession
-            menuItem.title = NSLocalizedString(session?.isPreviousOutputHidden == true
-                ? "Show Terminal History" : "Hide Terminal History", comment: "")
-            return session?.previousOutput != nil
+            guard let controller = activeWindowController, controller.appState.terminalSession != nil else { return false }
+            menuItem.title = NSLocalizedString(controller.isNavigatorPanelVisible
+                ? "Hide Terminal History" : "Show Terminal History", comment: "")
+            return true
         }
 
         if menuItem.action == #selector(clearTerminalContentAction) {
@@ -394,20 +394,20 @@ extension AppDelegate: NSMenuItemValidation, NSMenuDelegate {
 
         // 循环切换项不是勾选项，当前模式由下方单选项表示。
         if menuItem.action == #selector(toggleNavigatorPanelAction) {
-            guard let appState = activeAppState, !appState.navigatorContributions.isEmpty else { return false }
+            guard let appState = activeAppState, appState.hasNavigatorPanel else { return false }
             menuItem.state = .off
             return true
         }
 
         if menuItem.action == #selector(setNavigatorVisibilityModeAction(_:)) {
-            guard let appState = activeAppState, !appState.navigatorContributions.isEmpty else { return false }
+            guard let appState = activeAppState, appState.hasNavigatorPanel else { return false }
             menuItem.state = menuItem.representedObject as? String == appState.navigatorPanelVisibilityMode.rawValue ? .on : .off
             return true
         }
 
         // 换边单项：标题随当前侧动态显示目标侧，与面板右键菜单共用同一组文案键。
         if menuItem.action == #selector(moveNavigatorToOppositeSideAction) {
-            guard let appState = activeAppState, !appState.navigatorContributions.isEmpty else { return false }
+            guard let appState = activeAppState, appState.hasNavigatorPanel else { return false }
             menuItem.title = NSLocalizedString(
                 appState.navigatorPanelSide == .left
                     ? "Move Navigator to Right Side"

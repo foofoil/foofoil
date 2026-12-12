@@ -45,6 +45,7 @@ public class FloatingWindow: NSWindow {
     private var cursorBeforeWindowMove: NSCursor?
     private(set) var isActivatingForWindowDrag = false
     private var isEdgeResizeCursorVisible = false
+    private var terminalHistoryCursor = TerminalHistoryCursor()
     private weak var resizeCursorTrackingView: NSView?
     private var resizeCursorTrackingArea: NSTrackingArea?
     private var currentAccumulatedMagnification: CGFloat = 1.0
@@ -466,6 +467,9 @@ public class FloatingWindow: NSWindow {
             if isMovingWithPointer {
                 refreshWindowMoveCursor()
             } else {
+                if (windowController as? FloatingWindowController)?.appState.terminalSession != nil {
+                    terminalHistoryCursor.update(in: self, event: event, suppressed: modifiers.contains(.command))
+                }
                 switch event.type {
                 case .mouseEntered, .mouseMoved, .mouseExited, .cursorUpdate, .flagsChanged:
                     if !modifiers.contains(.command) {

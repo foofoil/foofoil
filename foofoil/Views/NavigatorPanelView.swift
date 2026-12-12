@@ -64,7 +64,10 @@ struct NavigatorPanelView: View {
                 .padding(.vertical, 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if let session = appState.archiveSession { collectionModeToolbar(session) }
-                if let contribution = activeContribution {
+                if let session = appState.terminalSession {
+                    TerminalHistorySidebar(appState: appState, session: session, search: appState.contentSearch)
+                        .id(session.id)
+                } else if let contribution = activeContribution {
                     // 标题区位于滚动区域之外，列表滚动时保持固定；
                     // 多个贡献时由选择器兼任标题与切换，避免重复展示同一名称。
                     if isPDFNavigator && appState.isNavigatorSearchActive {
@@ -108,7 +111,7 @@ struct NavigatorPanelView: View {
         .onHover { appState.isNavigatorPanelHovered = $0 }
         // 空白处默认右键菜单；行与标题各自提供更具体的菜单覆盖此处。
         .contextMenu {
-            if !contributions.isEmpty {
+            if appState.hasNavigatorPanel {
                 navigatorVisibilityItems
             }
             moveToOppositeSideMenuItem

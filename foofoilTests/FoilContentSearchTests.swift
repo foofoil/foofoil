@@ -223,58 +223,39 @@ struct FoilContentSearchTests {
         #expect(search.cursor(at: inputPoint, in: window) == nil)
     }
 
-    @Test func hiddenTerminalHistoryIsExcludedUntilANewSession() async throws {
-        let state = AppState()
+    @Test func terminalSearchLocatesHistoryInHiddenSidebar() async throws {
+        let state = AppState(isIncognito: true)
         let session = TerminalSession(configuration: .init(), previousOutput: "history-only needle")
         state.terminalConfiguration = session.configuration
         state.terminalSession = session
+        state.setNavigatorPanelVisibilityMode(.hidden)
         session.view.feed(text: "current-only needle")
-        let controller = FloatingWindowController(appState: state)
-        let window = try #require(controller.window)
-        window.makeKeyAndOrderFront(nil)
         let search = state.contentSearch
-        defer { search.close(); window.close(); HistoryManager.shared.removeFromHistory(state.toConfig()) }
-        search.open(); search.query = "needle"
-        for _ in 0..<200 {
-            if search.count == 2 && !search.isSearching { break }
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        let root = NSView()
+        root.addSubview(session.view)
+        search.owner = state
+        search.rootView = root
+        defer { search.close() }
+        search.open(); search.query = "needle"; search.refreshSurface()
+        try await settle(search)
         #expect(search.count == 2)
-        session.isPreviousOutputHidden = true
-        // 立即刷新，覆盖原生历史视图尚未被 SwiftUI 拆除的时刻。
+        #expect(search.terminalHistoryMatch == nil)
+
+        search.advance(1)
+        #expect(search.terminalHistoryMatch?.recordID == session.previousHistory.first?.id)
+        #expect(search.terminalHistoryMatch?.rowID == 0)
+        #expect(state.isTerminalHistoryMatchVisible)
+        #expect(state.navigatorPanelVisibilityMode == .hidden)
+
+        state.clearPreviousTerminalOutput()
         search.refreshSurface()
         try await settle(search)
         #expect(search.count == 1)
-        #expect(session.previousOutput == "history-only needle")
-        search.query = "history-only"
-        try await settle(search)
-        #expect(search.count == 0)
-        search.close(); search.open()
-        try await settle(search)
-        #expect(session.isPreviousOutputHidden)
-        #expect(search.count == 0)
-        search.query = "current-only"
-        try await settle(search)
-        #expect(search.count == 1)
-        search.advance(1)
-        #expect(search.current == 0)
-        session.isPreviousOutputHidden = false
-        search.query = "needle"
-        for _ in 0..<200 {
-            if search.count == 2 && !search.isSearching { break }
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        #expect(search.count == 2)
-        session.isPreviousOutputHidden = true
-        // 不手动刷新：覆盖 SwiftUI 已销毁历史视图后，定时巡视仍需更新匹配数量。
-        for _ in 0..<200 {
-            if search.count == 1 && !search.isSearching { break }
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        #expect(search.count == 1)
-        let restored = TerminalSession(configuration: session.configuration, previousOutput: session.previousOutput)
-        #expect(!restored.isPreviousOutputHidden)
-        #expect(restored.previousOutput == session.previousOutput)
+        #expect(search.terminalHistoryMatch == nil)
+        #expect(!state.isTerminalHistoryMatchVisible)
+
+        search.close()
+        #expect(state.navigatorPanelVisibilityMode == .hidden)
     }
 
     @Test func contentShortcutDoesNotSearchDirectory() throws {

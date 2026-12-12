@@ -1068,6 +1068,19 @@ public class FloatingWindowController: NSWindowController, NSWindowDelegate {
             }
             .store(in: &cancellables)
 
+        Publishers.Merge3(
+            appState.$terminalSession.map { $0 != nil }.removeDuplicates(),
+            appState.$isTerminalHistoryMatchVisible,
+            appState.$isTerminalHistoryConfirmationPresented
+        )
+        .sink { [weak self] _ in
+            DispatchQueue.main.async {
+                self?.refreshNavigatorHoverFromPointer()
+                self?.updateNavigatorPanelVisibility()
+            }
+        }
+        .store(in: &cancellables)
+
         appState.$isNavigatorSearchActive
             .sink { [weak self] _ in
                 DispatchQueue.main.async { self?.updateNavigatorPanelVisibility() }
@@ -1118,9 +1131,9 @@ public class FloatingWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private var shouldShowNavigatorPanel: Bool {
-        guard !appState.navigatorContributions.isEmpty,
+        guard appState.hasNavigatorPanel,
               !appState.isNavigatorHiddenForVideoInactivity else { return false }
-        if appState.navigatorPanelVisibilityMode == .always { return true }
+        if appState.keepsTerminalHistoryVisible || appState.navigatorPanelVisibilityMode == .always { return true }
         // 不显示模式不响应悬停与边缘触发，面板只能通过切换模式出现。
         if appState.navigatorPanelVisibilityMode == .hidden { return false }
         // 调宽期间拖拽指针会随边缘移出面板，悬停判定会瞬时为 false；强制保持显示。
@@ -1155,7 +1168,7 @@ public class FloatingWindowController: NSWindowController, NSWindowDelegate {
     /// 全屏覆盖层下，指针落在导航栏区域内时 ⌘+滚轮改宽度而不是缩放箔片。
     func shouldCommandScrollResizeNavigator(at pointInWindow: NSPoint) -> Bool {
         guard appState.isFullScreen,
-              !appState.navigatorContributions.isEmpty,
+              appState.hasNavigatorPanel,
               let window,
               shouldShowNavigatorPanel else { return false }
         let width = CGFloat(NavigatorPanelMetrics.clampWidth(appState.navigatorPanelWidth))
@@ -1332,7 +1345,7 @@ public class FloatingWindowController: NSWindowController, NSWindowDelegate {
         }
 
         pendingNavigatorPanelHide?.cancel()
-        if appState.navigatorContributions.isEmpty {
+        if !appState.hasNavigatorPanel {
             navigatorPanelController.hide()
             updateNavigatorHoverMonitors()
             return
@@ -1371,7 +1384,7 @@ public class FloatingWindowController: NSWindowController, NSWindowDelegate {
             resetNavigatorHoverIfNeeded()
             return
         }
-        guard let window, !appState.navigatorContributions.isEmpty else {
+        guard let window, appState.hasNavigatorPanel else {
             resetNavigatorHoverIfNeeded()
             return
         }
@@ -1540,7 +1553,7 @@ public class FloatingWindowController: NSWindowController, NSWindowDelegate {
             return
         }
         // 音频播放时目录面板的进出不经过箔窗事件，需要全局监听维持控制条 hover 推导。
-        let needsNavigatorHoverMonitor = !appState.navigatorContributions.isEmpty
+        let needsNavigatorHoverMonitor = appState.hasNavigatorPanel
             && appState.navigatorPanelVisibilityMode == .onHover
             && (navigatorPanelController.isVisible || appState.isFullScreen)
         let needsAudioHoverMonitor = appState.readingState.isAudioDocument && navigatorPanelController.isVisible
@@ -1582,7 +1595,7 @@ public class FloatingWindowController: NSWindowController, NSWindowDelegate {
     }
 
     var canShowNavigatorFromContextMenu: Bool {
-        !appState.navigatorContributions.isEmpty && !isNavigatorPanelVisible
+        appState.hasNavigatorPanel && !isNavigatorPanelVisible
     }
 
     func showNavigatorFromContextMenu() {
@@ -2358,7 +2371,7 @@ public class FloatingWindowController: NSWindowController, NSWindowDelegate {
         guard !appState.isFullScreen,
               !isTransitioningFullScreen,
               navigatorMouseDragTimer == nil,
-              !appState.navigatorContributions.isEmpty,
+              appState.hasNavigatorPanel,
               appState.navigatorPanelVisibilityMode != .hidden,
               let window, (window as? FloatingWindow)?.isThreeFingerWindowDragActive != true,
               let screen = window.screen else { return }

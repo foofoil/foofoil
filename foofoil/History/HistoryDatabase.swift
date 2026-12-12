@@ -3,7 +3,7 @@ import Foundation
 import SQLite3
 
 nonisolated final class HistoryDatabase {
-    static let schemaVersion = 30
+    static let schemaVersion = 31
 
     private let queue = DispatchQueue(label: "com.foofoil.history.database", qos: .utility)
     private var connection: OpaquePointer?
@@ -112,9 +112,9 @@ nonisolated final class HistoryDatabase {
                         navigator_panel_visibility, navigator_panel_width, file_list,
                         document_zoom, document_scroll_file, document_scroll_fraction, text_fingerprint,
                         image_ocr_text, image_has_subject, image_subject_path, apple_music_reference, subtitle_associations, custom_title, archive_source,
-                        show_code_line_numbers, read_only_presentation, history_is_pinned, terminal_configuration, terminal_scrollback,
+                        show_code_line_numbers, read_only_presentation, history_is_pinned, terminal_configuration, terminal_scrollback, terminal_history,
                         document_appearance, document_reading_positions
-                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                     ON CONFLICT(id) DO UPDATE SET
                         content_kind=excluded.content_kind, display_title=excluded.display_title,
                         original_filename=excluded.original_filename, image_path=excluded.image_path,
@@ -157,6 +157,7 @@ nonisolated final class HistoryDatabase {
                         read_only_presentation=excluded.read_only_presentation,
                         terminal_configuration=excluded.terminal_configuration,
                         terminal_scrollback=excluded.terminal_scrollback,
+                        terminal_history=excluded.terminal_history,
                         document_appearance=excluded.document_appearance,
                         document_reading_positions=excluded.document_reading_positions
                     """, bindings: [
@@ -189,6 +190,7 @@ nonisolated final class HistoryDatabase {
                         config.showCodeLineNumbers, config.readOnlyPresentation, config.historyIsPinned,
                         try config.terminalConfiguration.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) },
                         config.terminalScrollback,
+                        try config.terminalHistory.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) },
                         config.documentAppearance.rawValue,
                         try config.documentReadingPositions.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) }
                     ])
@@ -354,6 +356,16 @@ nonisolated final class HistoryDatabase {
                 let metadata = WebAddressSearchText.make(from: url) ?? ""
                 try insertChunk(historyID: id, title: displayTitle, kind: 0, ordinal: 0, pageNumber: nil, text: metadata)
             }
+        }
+    }
+
+    func replaceTerminalHistory(id: UUID, records: [TerminalHistoryRecord]) throws {
+        try queue.sync {
+            let value = String(decoding: try JSONEncoder().encode(records), as: UTF8.self)
+            try executePrepared(
+                "UPDATE history_items SET terminal_history = ?, terminal_scrollback = NULL WHERE id = ?",
+                bindings: [value, id.uuidString]
+            )
         }
     }
 
@@ -640,6 +652,7 @@ nonisolated final class HistoryDatabase {
         try addColumnIfMissing("history_is_pinned", definition: "history_is_pinned INTEGER NOT NULL DEFAULT 0")
         try addColumnIfMissing("terminal_configuration", definition: "terminal_configuration TEXT")
         try addColumnIfMissing("terminal_scrollback", definition: "terminal_scrollback TEXT")
+        try addColumnIfMissing("terminal_history", definition: "terminal_history TEXT")
         try execute("PRAGMA user_version = \(Self.schemaVersion)")
         // 新库明确不读取旧历史；初始化成功后移除旧键，避免旧路径复活。
         UserDefaults.standard.removeObject(forKey: "historyConfigs")
@@ -921,7 +934,10 @@ nonisolated final class HistoryDatabase {
                     terminalConfiguration: columns["terminal_configuration"].flatMap { optionalText(statement, $0) }.flatMap {
                         try? JSONDecoder().decode(TerminalLaunchConfiguration.self, from: Data($0.utf8))
                     },
-                    terminalScrollback: columns["terminal_scrollback"].flatMap { optionalText(statement, $0) }
+                    terminalScrollback: columns["terminal_scrollback"].flatMap { optionalText(statement, $0) },
+                    terminalHistory: columns["terminal_history"].flatMap { optionalText(statement, $0) }.flatMap {
+                        try? JSONDecoder().decode([TerminalHistoryRecord].self, from: Data($0.utf8))
+                    }
                 ))
             }
         }

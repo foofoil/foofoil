@@ -207,8 +207,9 @@ nonisolated public struct WindowConfig: Codable, Identifiable, Sendable {
     /// 只读代码预览是否显示行号；为空时按显示处理。
     public var showCodeLineNumbers: Bool?
     public var terminalConfiguration: TerminalLaunchConfiguration?
-    /// 最近终端画面的只读纯文本快照；不是 Shell 输入或进程恢复数据。
+    /// 旧版只读输出，用于首次恢复为无时间的会话条目。
     public var terminalScrollback: String?
+    public var terminalHistory: [TerminalHistoryRecord]?
 
 
     public init(
@@ -269,7 +270,8 @@ nonisolated public struct WindowConfig: Codable, Identifiable, Sendable {
         showCodeLineNumbers: Bool? = nil,
         readOnlyPresentation: Bool = false,
         terminalConfiguration: TerminalLaunchConfiguration? = nil,
-        terminalScrollback: String? = nil
+        terminalScrollback: String? = nil,
+        terminalHistory: [TerminalHistoryRecord]? = nil
     ) {
         self.id = id
         self.imagePath = imagePath
@@ -329,10 +331,11 @@ nonisolated public struct WindowConfig: Codable, Identifiable, Sendable {
         self.readOnlyPresentation = readOnlyPresentation
         self.terminalConfiguration = terminalConfiguration
         self.terminalScrollback = terminalScrollback
+        self.terminalHistory = terminalHistory
     }
 
     private enum CodingKeys: String, CodingKey {
-        case terminalConfiguration, terminalScrollback
+        case terminalConfiguration, terminalScrollback, terminalHistory
         case documentReadingPositions, historyIsPinned, isCamera, id, imagePath, webURLString, actualWebURLString, originalImageName, imageSource, text, isPinned, opacity, windowFrame, showBorder, imageScale, textFontSize, isMarkdownPreview, createdAt, svgColor, backgroundColorHex, textColorHex, searchHighlightHex, documentFontName, documentLineSpacing, documentParagraphSpacing, documentAlignment, documentThemeId, documentAppearance, textPath, contentKind, sourceFingerprint, storedDisplayTitle, customTitle, thumbnailPath, imageOCRText, imageHasSubject, imageSubjectPath, webZoom, documentZoom, mediaPlaybackMode, isVideoLooping, subtitleAssociations, videoBookmark, customCoverPath, extensionID, extensionStateReference, navigatorPanelSide, navigatorPanelVisibilityMode, navigatorPanelWidth, fileList, documentScrollFile, documentScrollFraction, appleMusicReference, archiveSource, showCodeLineNumbers, readOnlyPresentation
     }
 
@@ -399,6 +402,7 @@ nonisolated public struct WindowConfig: Codable, Identifiable, Sendable {
         archiveSource = try container.decodeIfPresent(ArchiveSource.self, forKey: .archiveSource)
         terminalConfiguration = try container.decodeIfPresent(TerminalLaunchConfiguration.self, forKey: .terminalConfiguration)
         terminalScrollback = try container.decodeIfPresent(String.self, forKey: .terminalScrollback)
+        terminalHistory = try container.decodeIfPresent([TerminalHistoryRecord].self, forKey: .terminalHistory)
         showCodeLineNumbers = try container.decodeIfPresent(Bool.self, forKey: .showCodeLineNumbers)
         if let mode = try container.decodeIfPresent(MediaPlaybackMode.self, forKey: .mediaPlaybackMode) {
             mediaPlaybackMode = mode

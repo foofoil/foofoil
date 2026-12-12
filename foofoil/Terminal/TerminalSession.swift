@@ -10,9 +10,29 @@ final class TerminalSession: NSObject, ObservableObject, @preconcurrency LocalPr
     enum State: Equatable { case waiting, running, closing, exited(Int32?), failed(String) }
     let id = UUID().uuidString
     let configuration: TerminalLaunchConfiguration
-    @Published private(set) var previousOutput: String?
-    /// 只影响本次会话的展示及搜索范围；隐藏不删除持久化的历史快照。
-    @Published var isPreviousOutputHidden = false
+    @Published private(set) var previousHistory: [TerminalHistoryRecord]
+    @Published private(set) var isAtShellPrompt = false
+    private(set) var startedAt: Date?
+    private let historyToken = UUID().uuidString
+    private var historyTail = 0
+    private var historyPromptRow: Int?
+    private struct EditorEcho {
+        let row: Int
+        let text: String?
+        let textBeforeCursor: String?
+        weak var line: BufferLine?
+    }
+    private var historyEditorEcho: EditorEcho?
+    private struct CommandAnchor {
+        let row: Int
+        let text: String
+        weak var line: BufferLine?
+        let verifiedEcho: String?
+        let echoWithRightPrompt: String?
+    }
+    private var commandAnchors: [CommandAnchor] = []
+    private var clearedHistory: TerminalHistoryRecord?
+    var previousOutput: String? { Self.renderTranscript(previousHistory.reversed().map(\.output)) }
     var onOutputSnapshotChanged: (() -> Void)?
     var onConnected: (() -> Void)?
     private(set) var hasConnected = false
@@ -31,19 +51,26 @@ final class TerminalSession: NSObject, ObservableObject, @preconcurrency LocalPr
     var stateName: String {
         switch state { case .waiting: return "waiting"; case .running: return "running"; case .closing: return "closing"; case .exited: return "exited"; case .failed: return "failed" }
     }
+    var isHistoryCheckpointActive: Bool { state == .running || state == .closing }
     var isRunning: Bool { view.process.running && state == .running }
 
-    init(configuration: TerminalLaunchConfiguration, previousOutput: String? = nil) {
+    init(configuration: TerminalLaunchConfiguration, previousOutput: String? = nil, history: [TerminalHistoryRecord]? = nil) {
         self.configuration = configuration
-        self.previousOutput = previousOutput.map(Self.boundedScrollback).flatMap { $0.isEmpty ? nil : $0 }
+        self.previousHistory = TerminalHistoryRecord.bounded(history ?? TerminalHistoryRecord.legacy(previousOutput.map(Self.boundedScrollback)))
         super.init()
         view.processDelegate = self
         view.nativeBackgroundColor = .textBackgroundColor
         view.nativeForegroundColor = .textColor
-        view.font = .monospacedSystemFont(ofSize: 14, weight: .regular)
+        view.font = DocumentFontCatalog.terminalFont(size: 14)
         view.applyDocumentStyle(font: view.font, foregroundColor: nil, backgroundColor: nil)
         view.getTerminal().changeHistorySize(1_000)
         view.outputDidChange = { [weak self] in self?.scheduleSnapshotSave() }
+        view.inputMaySubmit = { [weak self] in self?.setShellPrompt(false) }
+        if configuration.ssh == nil {
+            view.getTerminal().parser.oscHandlers[TerminalShellIntegration.osc] = { [weak self] payload in
+                self?.receiveShellHistoryMarker(payload)
+            }
+        }
         if configuration.ssh != nil {
             view.expectReadyMarker(TerminalBootstrap.readyMarker(id)) { [weak self] in
                 guard let self, !self.hasConnected else { return }
@@ -53,27 +80,232 @@ final class TerminalSession: NSObject, ObservableObject, @preconcurrency LocalPr
         }
     }
 
-    /// 只保存已渲染的普通屏幕文本；不保存转义序列，不重放到 PTY，也不持久化 TUI 备用屏幕。
-    var outputSnapshot: String? {
-        guard hasStarted else { return previousOutput }
-        let current = Self.boundedScrollback(String(decoding: view.getTerminal().getBufferAsData(kind: .normal), as: UTF8.self))
-        guard !current.isEmpty else { return previousOutput }
-        let combined = previousOutput.map { $0 + "\n\n── " + NSLocalizedString("Terminal Session Record", comment: "") + " ──\n" + current } ?? current
-        return Self.boundedScrollback(combined)
+    var historySnapshot: [TerminalHistoryRecord] {
+        TerminalHistoryRecord.merged(previousHistory, with: currentHistoryRecord.map { [$0] } ?? [])
     }
 
-    /// 手动导出保留的全部普通屏幕缓冲区，不套用历史持久化的 500 行快照限制。
+    var currentHistoryRecord: TerminalHistoryRecord? {
+        TerminalHistoryRecord.bounded([combinedHistory(with: bufferHistory())].compactMap { $0 }).first
+    }
+
+    private func combinedHistory(with live: TerminalHistoryRecord?) -> TerminalHistoryRecord? {
+        guard var history = clearedHistory else { return live }
+        guard let live else { return history }
+        let lineOffset = history.lines.count
+        history.output += "\n" + live.output
+        history.commands += live.commands.map { command in
+            var command = command
+            command.line += lineOffset
+            return command
+        }
+        return history
+    }
+
+    private func bufferHistory(omittingPreservedPrompt: Bool = false) -> TerminalHistoryRecord? {
+        guard let startedAt else { return nil }
+        let terminal = view.getTerminal()
+        let firstRow: Int
+        var lines: [String]
+        var rowsByLine: [ObjectIdentifier: Int] = [:]
+        if terminal.isCurrentBufferAlternate {
+            // 备用屏幕期间仍只归档普通缓冲区。
+            lines = String(decoding: terminal.getBufferAsData(kind: .normal), as: UTF8.self).components(separatedBy: "\n")
+            if lines.last == "" { lines.removeLast() }
+            firstRow = historyTail - lines.count + 1
+            while lines.last == "" { lines.removeLast() }
+        } else {
+            let tail = findHistoryTail()
+            var collected: [String] = []
+            var oldest = tail
+            for row in stride(from: tail, through: 0, by: -1) {
+                guard let line = terminal.getScrollInvariantLine(row: row), collected.count < 500 else { break }
+                let text = line.translateToString(trimRight: true, skipNullCellsFollowingWide: true)
+                if !collected.isEmpty || !text.isEmpty {
+                    if !commandAnchors.isEmpty { rowsByLine[ObjectIdentifier(line)] = row }
+                    collected.append(text)
+                    oldest = row
+                }
+            }
+            lines = collected.reversed()
+            firstRow = oldest
+        }
+
+        guard let lower = lines.firstIndex(where: { !$0.isEmpty }) else { return nil }
+        let commands = commandAnchors.compactMap { anchor -> TerminalHistoryRecord.Command? in
+            let mappedRow = anchor.line.flatMap { rowsByLine[ObjectIdentifier($0)] }
+            let row = mappedRow ?? anchor.row
+            let index = row - firstRow
+            // 行在重排中被替换时仍保留命令事件，只有原行和原回显都仍匹配才行内显示。
+            guard index >= 0 else { return nil }
+            let insertion = min(max(lower, index), lines.count - 1)
+            let echo = lines[insertion].trimmingCharacters(in: .whitespaces)
+            let hasEcho = mappedRow != nil && index == insertion
+                && (anchor.verifiedEcho == echo || anchor.echoWithRightPrompt == echo)
+            return .init(line: insertion - lower, text: anchor.text, isConfirmedEcho: hasEcho)
+        }
+        if omittingPreservedPrompt, isAtShellPrompt, firstRow + lines.count - 1 == historyCursorRow(),
+           !commands.contains(where: { $0.line == lines.count - 1 - lower }) {
+            // 清屏后仍会显示这个提示符，归档时避免保存两遍。
+            lines.removeLast()
+            guard lower < lines.count else { return nil }
+        }
+        let output = lines[lower...].joined(separator: "\n")
+        return .init(id: id, startedAt: startedAt, output: output, commands: commands)
+    }
+
+    /// 手动导出普通屏幕缓冲区，不套用历史持久化的行数限制。
     var outputTranscript: String? {
-        guard hasStarted else { return previousOutput }
-        let current = String(decoding: view.getTerminal().getBufferAsData(kind: .normal), as: UTF8.self)
-            .trimmingCharacters(in: .newlines)
-        guard !current.isEmpty else { return previousOutput }
-        return previousOutput.map { $0 + "\n\n── " + NSLocalizedString("Terminal Session Record", comment: "") + " ──\n" + current } ?? current
+        let current = hasStarted
+            ? String(decoding: view.getTerminal().getBufferAsData(kind: .normal), as: UTF8.self).trimmingCharacters(in: .newlines)
+            : ""
+        let currentOutput = [clearedHistory?.output, current.isEmpty ? nil : current].compactMap { $0 }.joined(separator: "\n")
+        return Self.renderTranscript(previousHistory.reversed().map(\.output) + (currentOutput.isEmpty ? [] : [currentOutput]))
     }
 
-    /// 保留当前提示符、输入和光标列，只清除其他显示及滚动记录；不向 PTY 发送命令。
+    private static func renderTranscript(_ outputs: [String]) -> String? {
+        guard !outputs.isEmpty else { return nil }
+        return outputs.joined(separator: "\n\n── " + NSLocalizedString("Terminal Session Record", comment: "") + " ──\n")
+    }
+
+    private func setShellPrompt(_ ready: Bool) {
+        if isAtShellPrompt != ready { isAtShellPrompt = ready }
+    }
+
+    private func receiveShellHistoryMarker(_ payload: ArraySlice<UInt8>) {
+        let prefix = "foofoil-history-\(historyToken);"
+        guard payload.count <= prefix.utf8.count + 12_000,
+              payload.starts(with: prefix.utf8) else { return }
+        let value = payload.dropFirst(prefix.utf8.count)
+        switch String(decoding: value.prefix(8), as: UTF8.self) {
+        case "prompt":
+            historyEditorEcho = nil
+            let terminal = view.getTerminal()
+            if !terminal.isCurrentBufferAlternate { historyPromptRow = historyCursorRow() }
+            setShellPrompt(true)
+        case "busy":
+            setShellPrompt(false)
+        case "submit":
+            setShellPrompt(false)
+            if !view.getTerminal().isCurrentBufferAlternate {
+                historyEditorEcho = editorEcho(at: historyCursorRow(), isEditing: true)
+            }
+        case "command;":
+            setShellPrompt(false)
+            guard let bytes = Data(base64Encoded: Data(value.dropFirst(8))),
+                  bytes.count <= TerminalShellIntegration.maximumCommandBytes,
+                  let text = String(data: bytes, encoding: .utf8),
+                  Self.isHistoryCommand(text) else { return }
+            anchorHistoryCommand(text)
+        default: break
+        }
+    }
+
+    nonisolated static func isHistoryCommand(_ text: String) -> Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && text.unicodeScalars.allSatisfy {
+            $0 == "\n" || $0 == "\t" || !CharacterSet.controlCharacters.contains($0)
+        }
+    }
+
+    /// 在 Shell 执行前验证回显。后续输出只用于显示，不能再参与命令识别。
+    private func anchorHistoryCommand(_ text: String) {
+        let terminal = view.getTerminal()
+        guard !terminal.isCurrentBufferAlternate else { return }
+        let cursorRow = historyCursorRow()
+        // zsh 的行编辑器先发标记，以免用户 preexec 钩子的输出被当成回显。
+        let candidate = historyEditorEcho ?? editorEcho(at: cursorRow, isEditing: false)
+        historyEditorEcho = nil
+        var verifiedEcho: String?
+        var echoWithRightPrompt: String?
+        if let promptRow = historyPromptRow, candidate.row >= promptRow, let echo = candidate.text {
+            if TerminalHistoryRecord.prefixBeforeEcho(text, in: echo) != nil {
+                verifiedEcho = echo.trimmingCharacters(in: .whitespaces)
+            } else if let input = candidate.textBeforeCursor,
+                      TerminalHistoryRecord.prefixBeforeEcho(text, in: input) != nil {
+                // 提交后 ZLE 可能清除右提示符；有无它都是同一条已确认的回显。
+                verifiedEcho = input.trimmingCharacters(in: .whitespaces)
+                echoWithRightPrompt = echo.trimmingCharacters(in: .whitespaces)
+            }
+        }
+        historyPromptRow = nil
+        let row = verifiedEcho == nil ? cursorRow : candidate.row
+        let line = verifiedEcho == nil ? terminal.getScrollInvariantLine(row: row) : candidate.line
+        commandAnchors.removeAll { $0.row < historyTail - max(terminal.rows, 500) }
+        if commandAnchors.count >= 500 { commandAnchors.removeFirst() }
+        commandAnchors.append(.init(row: row, text: text, line: line,
+                                    verifiedEcho: verifiedEcho, echoWithRightPrompt: echoWithRightPrompt))
+    }
+
+    private func editorEcho(at cursorRow: Int, isEditing: Bool) -> EditorEcho {
+        let terminal = view.getTerminal()
+        let column = terminal.getCursorLocation().x
+        let row = !isEditing && column == 0 ? cursorRow - 1 : cursorRow
+        let line = terminal.getScrollInvariantLine(row: row)
+        let prefix = isEditing && column > 0
+            ? line?.translateToString(endCol: min(column, terminal.cols), skipNullCellsFollowingWide: true)
+            : nil
+        return EditorEcho(row: row, text: line?.translateToString(trimRight: true, skipNullCellsFollowingWide: true),
+                          textBeforeCursor: prefix, line: line)
+    }
+
+    private func historyCursorRow() -> Int {
+        let terminal = view.getTerminal()
+        return max(0, findHistoryTail() - terminal.rows + 1 + terminal.getCursorLocation().y)
+    }
+
+    /// SwiftTerm 的绝对行号不受手动回滚影响。普通缓冲区保留 1,000 行滚动历史。
+    private func findHistoryTail() -> Int {
+        let terminal = view.getTerminal()
+        var lower = historyTail
+        if terminal.getScrollInvariantLine(row: lower) == nil {
+            lower = terminal.getScrollInvariantLine(row: 0) == nil ? max(0, lower - 512) : 0
+            for _ in 0..<2_048 where terminal.getScrollInvariantLine(row: lower) == nil { lower += 512 }
+        }
+        guard terminal.getScrollInvariantLine(row: lower) != nil else { return historyTail }
+        var upper = lower + 1
+        while terminal.getScrollInvariantLine(row: upper) != nil { upper = lower + (upper - lower) * 2 }
+        while upper - lower > 1 {
+            let middle = lower + (upper - lower) / 2
+            if terminal.getScrollInvariantLine(row: middle) == nil { upper = middle }
+            else { lower = middle }
+        }
+        historyTail = lower
+        return lower
+    }
+
+    func canInsertHistoryCommand(_ text: String) -> Bool {
+        let terminal = view.getTerminal()
+        return configuration.ssh == nil && isRunning && isAtShellPrompt && !view.hasMarkedText()
+            && !terminal.isCurrentBufferAlternate && Self.isHistoryCommand(text)
+            && (terminal.bracketedPasteMode || !Self.requiresBracketedPaste(text))
+    }
+
+    func insertHistoryCommand(_ text: String) {
+        guard canInsertHistoryCommand(text),
+              tcgetpgrp(view.process.childfd) == view.process.shellPid,
+              let window = view.window else { return }
+        window.makeKey()
+        guard window.makeFirstResponder(view), canInsertHistoryCommand(text) else { return }
+        view.selectNone()
+        if Self.requiresBracketedPaste(text) {
+            let paste = EscapeSequences.bracketedPasteStart + Array(text.utf8) + EscapeSequences.bracketedPasteEnd
+            view.send(data: paste[...])
+        } else {
+            // 单行正文可直接进入编辑缓冲区，避免依赖 Shell 的括号粘贴键位。
+            view.send(txt: text)
+        }
+    }
+
+    private static func requiresBracketedPaste(_ text: String) -> Bool {
+        text.contains("\n") || text.contains("\t")
+    }
+
+    /// 保留当前提示符、输入、光标列和会话历史，只清除其他显示及滚动缓冲区。
     func clearContent() {
         let terminal = view.getTerminal()
+        let isNormalBuffer = !terminal.isCurrentBufferAlternate
+        if isNormalBuffer, let history = combinedHistory(with: bufferHistory(omittingPreservedPrompt: true)) {
+            clearedHistory = TerminalHistoryRecord.bounded([history]).first
+        }
         let cursor = terminal.getCursorLocation()
         // 直接复制终端单元格，保留提示符颜色、宽字符及光标右侧尚在编辑的内容。
         view.scroll(toPosition: 1)
@@ -85,11 +317,17 @@ final class TerminalSession: NSObject, ObservableObject, @preconcurrency LocalPr
             view.needsDisplay = true
         }
         view.invalidateThumbnail()
-        previousOutput = nil
+        guard isNormalBuffer else { return }
+        commandAnchors.removeAll()
+        historyTail = 0
+        historyEditorEcho = nil
+        historyPromptRow = isAtShellPrompt ? historyCursorRow() : nil
     }
 
-    func clearPreviousOutput() {
-        previousOutput = nil
+    func updatePreviousHistory(_ records: [TerminalHistoryRecord]) {
+        let history = records.filter { $0.id != id }
+        guard history != previousHistory else { return }
+        previousHistory = history
     }
 
     nonisolated static func boundedScrollback(_ text: String) -> String {
@@ -120,12 +358,13 @@ final class TerminalSession: NSObject, ObservableObject, @preconcurrency LocalPr
     func start() {
         guard state == .waiting else { return }
         do {
-            let launch = try TerminalBootstrap(configuration: configuration, terminalID: id)
+            let launch = try TerminalBootstrap(configuration: configuration, terminalID: id, historyToken: historyToken)
             bootstrap = launch
             state = .running
             view.startProcess(executable: launch.shell, args: launch.arguments,
                               environment: launch.environment.map { "\($0.key)=\($0.value)" }, currentDirectory: launch.workingDirectory)
             hasStarted = view.process.running
+            if hasStarted { startedAt = Date() }
             managedPID = hasStarted ? view.process.shellPid : nil
             if !view.process.running { state = .failed("TERMINAL_START_FAILED"); launch.cleanup(); bootstrap = nil }
         } catch { state = .failed((error as? AgentFailure)?.code ?? "TERMINAL_START_FAILED") }
@@ -156,6 +395,7 @@ final class TerminalSession: NSObject, ObservableObject, @preconcurrency LocalPr
         // 会话已结束：没有残留进程需要清理，不重复走一遍挂断流程。
         if case .exited = state { return Task<Void, Never> {} }
         snapshotSave?.cancel(); snapshotSave = nil
+        setShellPrompt(false)
         let pid = managedPID ?? 0
         state = .closing
         let task = Task { @MainActor [self] in
@@ -605,6 +845,15 @@ final class FoilTerminalView: LocalProcessTerminalView {
     }
 
     var outputDidChange: (() -> Void)?
+    var inputMaySubmit: (() -> Void)?
+    override func send(source: TerminalView, data: ArraySlice<UInt8>) {
+        // 在 Shell 的忙碌标记返回前也禁止回填。由应用送出的括号粘贴完整保留编辑状态。
+        if !data.starts(with: EscapeSequences.bracketedPasteStart),
+           data.contains(where: { $0 == 4 || $0 == 10 || $0 == 13 || $0 == 15 }) {
+            inputMaySubmit?()
+        }
+        super.send(source: source, data: data)
+    }
     private var readyMarker: [UInt8] = []
     private var readyPrefix: [UInt8] = []
     private var onReady: (() -> Void)?

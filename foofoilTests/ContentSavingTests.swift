@@ -128,10 +128,10 @@ struct ContentSavingTests {
         #expect(!markdown)
         #expect(payload.contentType == .plainText)
         session.clearContent()
-        guard case .text(let cleared, _) = state.contentSavePayload else {
-            Issue.record("Missing cleared transcript"); return
+        guard case .text(let afterClearing, _) = state.contentSavePayload else {
+            Issue.record("Missing transcript after clearing the screen"); return
         }
-        #expect(cleared.isEmpty)
+        #expect(afterClearing == transcript)
         let destination = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".txt")
         defer { try? FileManager.default.removeItem(at: destination) }
         try payload.write(to: destination)

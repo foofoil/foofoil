@@ -128,6 +128,12 @@ enum DocumentFontCatalog {
         NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
     }
 
+    /// 终端优先使用用户选择的字体；未设置时使用 Andale Mono。
+    static func terminalFont(named name: String? = nil, size: CGFloat) -> NSFont {
+        if let name, let font = NSFont(name: name, size: size) { return font }
+        return NSFont(name: "AndaleMono", size: size) ?? defaultCodeFont(size: size)
+    }
+
     /// 代码内容默认字体的 CSS 字族；与 `defaultCodeFont` 对应，用于代码预览页面。
     static let defaultCodeFontFamily = "ui-monospace, SFMono-Regular, Menlo, monospace"
 

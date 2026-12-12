@@ -254,21 +254,60 @@ struct TerminalFoilTests {
         @objc func move(_ sender: Any?) { invoked = true }
     }
 
-    @Test func historyMenuCanRestoreHiddenOutput() {
+    @Test func historyMenuShowsTerminalNavigator() async throws {
         let state = AppState(isIncognito: true)
         state.terminalSession = TerminalSession(configuration: .init(), previousOutput: "retained output")
+        state.setNavigatorPanelVisibilityMode(.hidden)
         let controller = FloatingWindowController(appState: state)
+        let window = try #require(controller.window)
+        defer { controller.closeWithoutTerminalPrompt() }
+        window.orderFront(nil)
         let delegate = AppDelegate()
         delegate.windowControllers = [controller]
         delegate.activeWindowProvider = { controller.window }
         let item = NSMenuItem(title: "", action: #selector(AppDelegate.toggleTerminalHistoryAction), keyEquivalent: "")
         #expect(delegate.validateMenuItem(item))
+        #expect(!controller.isNavigatorPanelVisible)
         delegate.toggleTerminalHistoryAction()
-        #expect(state.terminalSession?.isPreviousOutputHidden == true)
+        try await waitFor { controller.isNavigatorPanelVisible }
+        #expect(state.navigatorPanelVisibilityMode == .always)
         delegate.toggleTerminalHistoryAction()
-        #expect(state.terminalSession?.isPreviousOutputHidden == false)
-        state.terminalSession?.clearPreviousOutput()
-        #expect(!delegate.validateMenuItem(item))
+        try await waitFor { !controller.isNavigatorPanelVisible }
+        #expect(state.navigatorPanelVisibilityMode == .hidden)
+        #expect(state.terminalSession?.previousHistory.first?.output == "retained output")
+    }
+
+    @Test func terminalHistoryConfirmationKeepsHoverSidebarVisibleWithoutFocus() async throws {
+        let state = AppState(isIncognito: true)
+        state.terminalSession = TerminalSession(configuration: .init(), previousOutput: "retained output")
+        let controller = FloatingWindowController(appState: state)
+        defer { controller.closeWithoutTerminalPrompt() }
+        let window = try #require(controller.window)
+        window.orderFront(nil)
+        controller.navigatorHoverActiveOverride = { false }
+        state.setNavigatorPanelVisibilityMode(.onHover)
+        state.isNavigatorPanelExplicitlyVisible = false
+
+        state.isTerminalHistoryConfirmationPresented = true
+        try await waitFor("An open confirmation keeps the sidebar visible after focus leaves") {
+            controller.isNavigatorPanelVisible
+        }
+
+        state.isTerminalHistoryConfirmationPresented = false
+        try await waitFor("Dismissing the confirmation restores hover-based visibility") {
+            !controller.isNavigatorPanelVisible
+        }
+        #expect(state.navigatorPanelVisibilityMode == .onHover)
+
+        let fullScreen = AppState(isIncognito: true)
+        fullScreen.terminalSession = state.terminalSession
+        fullScreen.setNavigatorPanelVisibilityMode(.onHover)
+        fullScreen.isNavigatorPanelExplicitlyVisible = false
+        fullScreen.isFullScreen = true
+        fullScreen.isTerminalHistoryConfirmationPresented = true
+        #expect(fullScreen.isFullScreenNavigatorVisible)
+        fullScreen.isTerminalHistoryConfirmationPresented = false
+        #expect(!fullScreen.isFullScreenNavigatorVisible)
     }
 
     @Test func menuShortcutsReachMenuWithTerminalFocus() throws {
@@ -348,7 +387,7 @@ struct TerminalFoilTests {
         #expect(try Data(contentsOf: restored) == Data([13, 13]))
     }
 
-    @Test func clearContentRemovesScreenScrollbackAndPreviousSessionWithoutReplacingSession() throws {
+    @Test func clearContentRemovesScreenAndScrollbackWithoutRemovingPreviousHistory() throws {
         let session = TerminalSession(configuration: .init(), previousOutput: "previous session marker")
         let view = session.view
         let definition = try #require(KeyboardShortcutCatalog.definition(withID: "terminal.clear"))
@@ -367,7 +406,7 @@ struct TerminalFoilTests {
         #expect(preserved.map(\.width) == prompt.map(\.width))
         #expect(session.view === view)
         #expect(session.state == .waiting)
-        #expect(session.previousOutput == nil)
+        #expect(session.previousOutput == "previous session marker")
         let text = String(decoding: view.getTerminal().getBufferAsData(), as: UTF8.self)
         #expect(!text.contains("scrollback marker"))
         #expect(!text.contains("old screen marker"))
@@ -387,12 +426,13 @@ struct TerminalFoilTests {
         try Data("export FOIL_RC_LOADED=yes\n".utf8).write(to: root.appendingPathComponent(".zshrc"))
         return root
     }
-    private func waitFor(_ condition: () -> Bool) async throws {
+    private func waitFor(_ message: Comment = "Terminal operation did not complete within 5 seconds",
+                         _ condition: () -> Bool) async throws {
         for _ in 0..<100 {
             if condition() { return }
             try await Task.sleep(for: .milliseconds(50))
         }
-        #expect(condition(), "Terminal operation did not complete within 5 seconds")
+        #expect(condition(), message)
     }
 
     @Test func documentStyleUpdatesTerminalWithoutReplacingItsBuffer() throws {
@@ -405,6 +445,7 @@ struct TerminalFoilTests {
         #expect(state.prefersMonospacedDocumentFonts)
         #expect(!state.supportsDocumentSpacing)
         #expect(state.documentFont(size: 14).isFixedPitch)
+        #expect(state.documentFont(size: 14).fontName == (NSFont(name: "AndaleMono", size: 14) ?? DocumentFontCatalog.defaultCodeFont(size: 14)).fontName)
         state.documentFontName = "Menlo-Regular"
         state.textFontSize = 18
         state.backgroundColorHex = "#102030"
@@ -450,16 +491,155 @@ struct TerminalFoilTests {
         let restored = AppState()
         #expect(restored.loadConfig(stored))
         #expect(restored.terminalSession?.previousOutput == bounded)
-        #expect(restored.toConfig().terminalScrollback == bounded)
+        #expect(restored.toConfig().terminalHistory == TerminalHistoryRecord.legacy(bounded))
         defer { HistoryManager.shared.removeFromHistory(restored.toConfig()) }
         restored.saveState()
-        #expect(HistoryRepository.shared.config(id: stored.id)?.terminalScrollback == bounded)
+        #expect(HistoryRepository.shared.config(id: stored.id)?.terminalHistory == TerminalHistoryRecord.legacy(bounded))
         let view = try #require(restored.terminalSession?.view)
         #expect(!String(decoding: view.getTerminal().getBufferAsData(), as: UTF8.self).contains("retained marker"))
         let incognito = AppState(isIncognito: true)
         #expect(incognito.loadConfig(stored))
         #expect(incognito.terminalSession?.previousOutput == nil)
-        #expect(incognito.toConfig().terminalScrollback == nil)
+        #expect(incognito.toConfig().terminalHistory == nil)
+    }
+
+    @Test(arguments: ["/bin/zsh", "/bin/bash"])
+    func terminalHistoryCapturesShellCommandsAndInsertsWithoutRunning(shell: String) async throws {
+        let root = try fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let marker = root.appendingPathComponent("run")
+        let command = "printf '中' >> run"
+        let session = TerminalSession(configuration: .init(shellPath: shell, workingDirectory: root.path,
+            environment: ["ZDOTDIR": root.path, "HOME": root.path, "HISTFILE": "/dev/null"],
+            startupCommands: "PS1='ready> '; printf 'startup only\\n'"))
+        let window = NSWindow(contentRect: session.view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = session.view
+        window.orderFront(nil)
+        defer { window.close(); session.stop() }
+        session.start()
+        try await waitFor("Shell displays the ready prompt") { session.isAtShellPrompt }
+        #expect(session.currentHistoryRecord?.commands.isEmpty != false)
+
+        session.view.send(txt: command + "\r")
+        try await waitFor("The command is preserved in the session") { session.isAtShellPrompt && session.currentHistoryRecord?.commands.count == 1 }
+        let record = try #require(session.currentHistoryRecord)
+        #expect(record.startedAt != nil)
+        #expect(record.rows.contains { $0.command == command })
+        #expect(record.output.contains("startup only"))
+        #expect(try String(contentsOf: marker, encoding: .utf8) == "中")
+
+        session.clearContent()
+        session.clearContent()
+        let cleared = try #require(session.currentHistoryRecord)
+        #expect(cleared.id == record.id)
+        #expect(cleared.commands.map(\.text) == [command])
+        #expect(cleared.output.components(separatedBy: "startup only").count == 2)
+        #expect(!String(decoding: session.view.getTerminal().getBufferAsData(), as: UTF8.self).contains("startup only"))
+
+        session.view.send(txt: "# tail" + String(repeating: "\u{1b}[D", count: 5))
+        try await waitFor("The cursor is inside the existing input") {
+            session.view.getTerminal().getCursorLocation().x == "ready> #".count
+        }
+        session.insertHistoryCommand(command)
+        try await waitFor("History entry appears at the cursor") { session.currentHistoryRecord?.output.contains("#" + command + " tail") == true }
+        #expect(try String(contentsOf: marker, encoding: .utf8) == "中")
+        #expect(window.firstResponder === session.view)
+        if shell.hasSuffix("zsh") {
+            let multiline = "echo first\necho second"
+            #expect(session.canInsertHistoryCommand(multiline))
+            session.view.send(txt: "\u{5}\u{15}")
+            session.insertHistoryCommand(multiline)
+            try await waitFor("Multiline paste stays in the editing buffer") { session.currentHistoryRecord?.output.contains("echo second") == true }
+            #expect(session.currentHistoryRecord?.commands.count == 1)
+        }
+        session.view.send(txt: "\u{5}\u{15}" + command + "\r")
+        try await waitFor("Enter runs the command after insertion") { session.isAtShellPrompt && (try? String(contentsOf: marker, encoding: .utf8)) == "中中" }
+
+        session.view.send(txt: "sleep 30\r")
+        #expect(!session.canInsertHistoryCommand(command))
+        await session.stop().value
+    }
+
+    @Test(arguments: ["/bin/zsh", "/bin/bash"])
+    func firstTerminalCommandIsDistinctFromIdenticalOutput(shell: String) async throws {
+        let root = try fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let command = #"printf '%s\n' "$FOIL_REPEAT""#
+        let startup = shell.hasSuffix("zsh")
+            ? #"PS1='ready> '; RPROMPT='right prompt'; setopt TRANSIENT_RPROMPT; preexec() { printf '%s\n' "$FOIL_REPEAT"; }"#
+            : #"PS1='ready> '; printf '%s\n' "$FOIL_REPEAT""#
+        let session = TerminalSession(configuration: .init(shellPath: shell, workingDirectory: root.path,
+            environment: ["ZDOTDIR": root.path, "HOME": root.path, "HISTFILE": "/dev/null", "FOIL_REPEAT": command],
+            startupCommands: startup))
+        defer { session.stop() }
+        session.start()
+        try await waitFor { session.isAtShellPrompt }
+        session.view.send(txt: command + "\r")
+        try await waitFor("The first command is recorded at its echo") {
+            session.isAtShellPrompt && session.currentHistoryRecord?.commands.count == 1
+        }
+
+        let record = try #require(session.currentHistoryRecord)
+        #expect(record.rows.filter { $0.command != nil }.map { $0.text.trimmingCharacters(in: .whitespaces) } == ["ready> " + command])
+        let outputs = record.rows.filter { $0.text == command }
+        #expect(outputs.count == 2)
+        #expect(outputs.allSatisfy { $0.command == nil })
+
+        session.view.getTerminal().resize(cols: 24, rows: 10)
+        let resized = try #require(session.currentHistoryRecord)
+        #expect(resized.commands.map(\.text) == [command])
+        #expect(resized.rows.filter { $0.command != nil }.count == 1)
+    }
+
+    @Test func legacyCommandAnchorDoesNotAddButtonToOutput() throws {
+        let data = Data(#"{"id":"old","output":"ordinary output","commands":[{"line":0,"text":"echo saved","isEchoed":true}]}"#.utf8)
+        let record = try JSONDecoder().decode(TerminalHistoryRecord.self, from: data)
+        #expect(record.rows.map(\.text) == ["echo saved", "ordinary output"])
+        #expect(record.rows.map(\.command) == ["echo saved", nil])
+    }
+
+    @Test func terminalHistoryRepairsLegacyArrowPromptRowsWithoutRepeatingCommands() throws {
+        let data = Data(#"""
+        {"id":"old","output":"➜  ~ cd        \n➜  ~ cd pwk/foofoil/foofoil \n➜  foofoil git:(main) ✗ ls\nAgentCLI      foofoilTests\nls","commands":[{"line":0,"text":"cd"},{"line":1,"text":"cd pwk/foofoil/foofoil"},{"line":2,"text":"ls"}]}
+        """#.utf8)
+        let record = try JSONDecoder().decode(TerminalHistoryRecord.self, from: data)
+        #expect(record.rows.map(\.text) == record.lines)
+        #expect(record.rows.map(\.command) == ["cd", "cd pwk/foofoil/foofoil", "ls", nil, nil])
+
+        let draft = TerminalHistoryRecord(id: "draft", startedAt: nil, output: "➜  ~ lscd")
+        #expect(draft.rows.map(\.command) == [nil])
+        #expect(TerminalHistoryRecord.prefixBeforeEcho("ls", in: "➜  ~ ls     ") == "➜  ~ ")
+        #expect(TerminalHistoryRecord.prefixBeforeEcho("ls", in: "➜  ~ foofoills     ") == nil)
+    }
+
+    @Test func terminalHistoryKeepsLegacyReplayOffAmbiguousAndOverwrittenRows() {
+        let ambiguous = TerminalHistoryRecord(id: "ambiguous", startedAt: nil, output: "❯ ls\n❯ ls",
+            commands: [.init(line: 1, text: "ls")])
+        #expect(ambiguous.rows.map(\.command) == [nil, "ls", nil])
+
+        let overwritten = TerminalHistoryRecord(id: "overwritten", startedAt: nil, output: "❯ ls",
+            commands: [.init(line: 0, text: "ls", isConfirmedEcho: false)])
+        #expect(overwritten.rows.map(\.command) == ["ls", nil])
+    }
+
+    @Test func terminalHistoryRoundTripsSessionsAndTrimsOldestRows() throws {
+        let root = try fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let older = TerminalHistoryRecord(id: "older", startedAt: .distantPast,
+            output: "drop me\n" + String(repeating: "line\n", count: 497) + "keep me",
+            commands: [.init(line: 0, text: "drop me", isConfirmedEcho: true), .init(line: 498, text: "keep me", isConfirmedEcho: true)])
+        let newer = TerminalHistoryRecord(id: "newer", startedAt: .distantFuture, output: "new\ntext")
+        let history = TerminalHistoryRecord.bounded([older, newer])
+        #expect(history.map(\.id) == ["newer", "older"])
+        #expect(history.flatMap(\.lines).count == 500)
+        #expect(history.last?.rows.last?.command == "keep me")
+        #expect(history.last?.commands.count == 1)
+        let config = WindowConfig(id: UUID(), terminalConfiguration: .init(), terminalHistory: history)
+        let database = try HistoryDatabase(databaseURL: root.appendingPathComponent("history.sqlite3"))
+        try database.upsert(config)
+        #expect(try database.config(id: config.id)?.terminalHistory == history)
+        #expect(try JSONDecoder().decode(WindowConfig.self, from: JSONEncoder().encode(config)).terminalHistory == history)
     }
 
     @Test func terminalTracksLightAndDarkAppearance() async throws {
@@ -758,12 +938,14 @@ struct TerminalFoilTests {
         }
     }
 
-    @Test func clearingPreviousOutputRemovesPersistedCopiesWithoutStoppingCurrentSession() throws {
+    @Test func deletingTerminalHistoryKeepsOtherRecordsAndHidesRunningCheckpoints() async throws {
         let root = try fixture(); defer { try? FileManager.default.removeItem(at: root) }
         let configuration = TerminalLaunchConfiguration(shellPath: "/bin/zsh", workingDirectory: root.path,
             environment: ["ZDOTDIR": root.path, "HISTFILE": "/dev/null"])
+        let removed = TerminalHistoryRecord(id: "remove", startedAt: .distantPast, output: "old-record-must-disappear")
+        let kept = TerminalHistoryRecord(id: "keep", startedAt: .distantPast, output: "other-completed-session")
         let config = WindowConfig(id: UUID(), contentKind: .terminal,
-            terminalConfiguration: configuration, terminalScrollback: "old-record-must-disappear")
+            terminalConfiguration: configuration, terminalHistory: [removed, kept])
         let savedWindows = SettingsStore.shared.windowConfigs
         let savedLastOpen = SettingsStore.shared.lastOpenWindowConfigs
         let previousDelegate = NSApp.delegate
@@ -790,22 +972,99 @@ struct TerminalFoilTests {
         session.start()
         session.view.feed(text: "current-session-kept\r\n")
         state.saveState()
-        #expect(HistoryRepository.shared.config(id: config.id)?.terminalScrollback?.contains("old-record-must-disappear") == true)
-        state.clearPreviousTerminalOutput()
+        #expect(HistoryRepository.shared.config(id: config.id)?.terminalHistory?.contains { $0.id == session.id } == true)
+        #expect(peer.terminalSession?.previousHistory.contains { $0.id == session.id } == false)
+        let reopened = AppState(config: try #require(HistoryRepository.shared.config(id: config.id)))
+        #expect(reopened.terminalSession?.previousHistory.contains { $0.id == session.id } == false)
+
+        delegate.activeWindowProvider = { controller.window }
+        delegate.clearTerminalContentAction()
+        #expect(!String(decoding: session.view.getTerminal().getBufferAsData(), as: UTF8.self).contains("current-session-kept"))
+        state.saveState()
+        let afterClearing = try #require(HistoryRepository.shared.config(id: config.id)?.terminalHistory)
+        #expect(afterClearing.contains(removed))
+        #expect(afterClearing.contains(kept))
+        #expect(afterClearing.first(where: { $0.id == session.id })?.output.contains("current-session-kept") == true)
+
+        state.removeTerminalHistoryRecord(removed.id)
         #expect(state.terminalSession === session)
         #expect(session.state == .running)
-        #expect(session.previousOutput == nil)
-        #expect(peer.terminalSession?.previousOutput == nil)
-        #expect(session.outputSnapshot?.contains("current-session-kept") == true)
-        #expect(HistoryRepository.shared.config(id: config.id)?.terminalScrollback?.contains("old-record-must-disappear") != true)
-        #expect(SettingsStore.shared.windowConfigs.first?.terminalScrollback?.contains("old-record-must-disappear") != true)
-        #expect(SettingsStore.shared.lastOpenWindowConfigs.first?.terminalScrollback?.contains("old-record-must-disappear") != true)
+        #expect(session.previousHistory == [kept])
+        #expect(peer.terminalSession?.previousHistory == [kept])
+        #expect(session.currentHistoryRecord?.output.contains("current-session-kept") == true)
+        #expect(SettingsStore.shared.windowConfigs.first?.terminalHistory?.contains(removed) == false)
+        #expect(SettingsStore.shared.lastOpenWindowConfigs.first?.terminalHistory?.contains(removed) == false)
         peer.saveState()
-        #expect(HistoryRepository.shared.config(id: config.id)?.terminalScrollback == nil)
-        state.saveState()
-        let reopened = AppState(config: try #require(HistoryRepository.shared.config(id: config.id)))
-        #expect(reopened.terminalSession?.previousOutput?.contains("old-record-must-disappear") != true)
-        #expect(reopened.terminalSession?.previousOutput?.contains("current-session-kept") == true)
+        #expect(HistoryRepository.shared.config(id: config.id)?.terminalHistory?.contains(removed) == false)
+
+        await session.stop().value
+        #expect(peer.terminalSession?.previousHistory.contains { $0.id == session.id } == true)
+    }
+
+    @Test func terminalHistoryUsesOneSelectionAndRespondsToThemeChanges() throws {
+        let state = AppState(isIncognito: true)
+        state.prepareTerminal(.init(), start: false)
+        let session = try #require(state.terminalSession)
+        let record = TerminalHistoryRecord(id: "completed", startedAt: .now, output: "echo one\nfirst\nsecond",
+            commands: [.init(line: 0, text: "echo one", isConfirmedEcho: true)])
+        let scroll = TerminalHistoryScrollView(frame: NSRect(x: 0, y: 0, width: 250, height: 180))
+        let dark = TerminalHistoryStyle(appState: state)
+        scroll.update(record: record, style: dark, session: session, match: nil)
+        scroll.layoutSubtreeIfNeeded()
+        let button = try #require(scroll.textView.subviews.compactMap { $0 as? NSButton }.first)
+        let layout = try #require(scroll.textView.layoutManager)
+        let container = try #require(scroll.textView.textContainer)
+        let lastGlyph = layout.glyphIndexForCharacter(at: 7)
+        let commandEnd = scroll.textView.textContainerOrigin.x
+            + layout.boundingRect(forGlyphRange: NSRange(location: lastGlyph, length: 1), in: container).maxX
+        #expect(abs(button.frame.minX - commandEnd - 5) < 1)
+        #expect(button.contentTintColor == dark.highlight)
+        #expect(scroll.textView.isSelectable)
+        #expect(!scroll.textView.isEditable)
+        let range = NSRange(location: 9, length: 12)
+        scroll.textView.setSelectedRange(range)
+        #expect((scroll.textView.string as NSString).substring(with: scroll.textView.selectedRange()) == "first\nsecond")
+
+        state.selectDocumentAppearance(.light, systemIsDark: true)
+        let light = TerminalHistoryStyle(appState: state)
+        #expect(light.background != dark.background)
+        #expect(light.foreground != dark.foreground)
+        scroll.update(record: record, style: light, session: session, match: nil)
+        #expect(scroll.textView.selectedRange() == range)
+        #expect(scroll.textView.textColor == light.foreground)
+        #expect(button.contentTintColor == light.highlight)
+
+        scroll.setFrameSize(NSSize(width: 78, height: 180))
+        scroll.layoutSubtreeIfNeeded()
+        let firstLine = layout.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil)
+        let lastLine = layout.lineFragmentRect(forGlyphAt: lastGlyph, effectiveRange: nil)
+        #expect(lastLine.minY > firstLine.minY)
+        #expect(abs(button.frame.midY - scroll.textView.textContainerOrigin.y - lastLine.midY) < 1)
+        #expect(button.frame.maxX <= scroll.textView.bounds.maxX)
+
+        let navigator = NavigatorPanelController(appState: state)
+        let panel = try #require(navigator.window as? NavigatorPanel)
+        panel.setContentSize(scroll.frame.size)
+        panel.contentView = scroll
+        defer { panel.close() }
+        #expect(!panel.isKeyWindow)
+        #expect(panel.acceptsMouseMovedEvents)
+        let previousCursor = NSCursor.current
+        defer { previousCursor.set() }
+        func movePointer(to point: NSPoint) throws {
+            let event = try #require(NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [],
+                timestamp: 0, windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0))
+            panel.sendEvent(event)
+        }
+        let point = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
+        NSCursor.arrow.set()
+        try movePointer(to: point)
+        #expect(NSCursor.current == .pointingHand)
+        NSCursor.iBeam.set()
+        try movePointer(to: point)
+        #expect(NSCursor.current == .pointingHand)
+        try movePointer(to: scroll.textView.convert(NSPoint(x: 12, y: 12), to: nil))
+        #expect(NSCursor.current == .iBeam)
     }
 
     @Test func configurationEditingPreservesRunningSessionAndAppliesOnNextStart() async throws {

@@ -773,13 +773,13 @@ extension AppDelegate {
 
     /// 按 始终显示 → 自动 → 不显示 循环切换侧边栏模式。
     @objc func toggleNavigatorPanelAction() {
-        guard let appState = activeAppState, !appState.navigatorContributions.isEmpty else { return }
+        guard let appState = activeAppState, appState.hasNavigatorPanel else { return }
         appState.cycleNavigatorPanelVisibilityMode()
     }
 
     /// 子菜单中的单选项：representedObject 为目标模式的原始值。
     @objc func setNavigatorVisibilityModeAction(_ sender: NSMenuItem) {
-        guard let appState = activeAppState, !appState.navigatorContributions.isEmpty,
+        guard let appState = activeAppState, appState.hasNavigatorPanel,
               let raw = sender.representedObject as? String,
               let mode = NavigatorPanelVisibilityMode(rawValue: raw) else { return }
         appState.setNavigatorPanelVisibilityMode(mode)
@@ -787,23 +787,24 @@ extension AppDelegate {
 
     /// 把导航面板移到另一侧；菜单栏 ⇧⌘L/⌥⌘L 家族中的换边动作，与面板右键菜单一致。
     @objc func moveNavigatorToOppositeSideAction() {
-        guard let appState = activeAppState, !appState.navigatorContributions.isEmpty else { return }
+        guard let appState = activeAppState, appState.hasNavigatorPanel else { return }
         let next: NavigatorPanelSide = appState.navigatorPanelSide == .left ? .right : .left
         appState.navigatorPanelSide = next
         SettingsStore.shared.navigatorPanelSide = next
     }
 
     @objc func toggleTerminalHistoryAction() {
-        guard let state = activeReadingState, let session = state.terminalSession,
-              session.previousOutput != nil else { return }
-        session.isPreviousOutputHidden.toggle()
-        state.contentSearch.refreshSurface()
+        guard let controller = activeWindowController, controller.appState.terminalSession != nil else { return }
+        if controller.isNavigatorPanelVisible {
+            if controller.appState.isTerminalHistoryMatchVisible { controller.appState.contentSearch.close() }
+            controller.appState.setNavigatorPanelVisibilityMode(.hidden)
+        } else {
+            controller.showNavigatorFromContextMenu()
+        }
     }
 
     @objc func clearTerminalContentAction() {
-        guard let state = activeReadingState, let session = state.terminalSession else { return }
-        session.clearContent()
-        state.clearPreviousTerminalOutput()
+        activeReadingState?.terminalSession?.clearContent()
     }
 
     @objc func reloadPageAction() {

@@ -8,7 +8,7 @@ nonisolated struct TerminalBootstrap {
     let environment: [String: String]
     let workingDirectory: String
 
-    init(configuration: TerminalLaunchConfiguration, terminalID: String) throws {
+    init(configuration: TerminalLaunchConfiguration, terminalID: String, historyToken: String? = nil) throws {
         if let ssh = configuration.ssh {
             guard ssh.host.range(of: "^[A-Za-z0-9_:][A-Za-z0-9_.:-]*$", options: .regularExpression) != nil,
                   ssh.username.range(of: "^[A-Za-z0-9_][A-Za-z0-9_.-]*$", options: .regularExpression) != nil,
@@ -71,20 +71,22 @@ nonisolated struct TerminalBootstrap {
             try Self.write(configuration.startupCommands + "\n", to: script)
             let tools = Bundle.main.executableURL?.deletingLastPathComponent().path ?? "/usr/bin"
             let sourceScript = "\nreadonly FOOFOIL_TERMINAL_ID=\(Self.quote(terminalID))\nexport FOOFOIL_TERMINAL_ID\nexport PATH=\(Self.quote(tools)):\"$PATH\"\nbuiltin source \(Self.quote(script.path))\n"
-            if URL(fileURLWithPath: shell).lastPathComponent == "zsh" {
+            let shellName = URL(fileURLWithPath: shell).lastPathComponent
+            let historyScript = historyToken.map { TerminalShellIntegration.script(shell: shellName, token: $0) } ?? ""
+            if shellName == "zsh" {
                 // 登录 Shell 负责系统 PATH 初始化；临时 ZDOTDIR 转发用户配置，并在 .zlogin 后执行启动命令。
                 let original = env["ZDOTDIR"] ?? env["HOME"]!
                 try Self.write("ZDOTDIR=\(Self.quote(original))\n[[ -r \"$ZDOTDIR/.zshenv\" ]] && builtin source \"$ZDOTDIR/.zshenv\"\nFOOFOIL_USER_ZDOTDIR=$ZDOTDIR\nZDOTDIR=\(Self.quote(directory.path))\n", to: directory.appendingPathComponent(".zshenv"))
                 for name in [".zprofile", ".zshrc"] {
                     try Self.write("ZDOTDIR=$FOOFOIL_USER_ZDOTDIR\n[[ -r \"$ZDOTDIR/\(name)\" ]] && builtin source \"$ZDOTDIR/\(name)\"\nFOOFOIL_USER_ZDOTDIR=$ZDOTDIR\nZDOTDIR=\(Self.quote(directory.path))\n", to: directory.appendingPathComponent(name))
                 }
-                try Self.write("ZDOTDIR=$FOOFOIL_USER_ZDOTDIR\nunset FOOFOIL_USER_ZDOTDIR\n[[ -r \"$ZDOTDIR/.zlogin\" ]] && builtin source \"$ZDOTDIR/.zlogin\"\n" + sourceScript, to: directory.appendingPathComponent(".zlogin"))
+                try Self.write("ZDOTDIR=$FOOFOIL_USER_ZDOTDIR\nunset FOOFOIL_USER_ZDOTDIR\n[[ -r \"$ZDOTDIR/.zlogin\" ]] && builtin source \"$ZDOTDIR/.zlogin\"\n" + sourceScript + historyScript, to: directory.appendingPathComponent(".zlogin"))
                 env["ZDOTDIR"] = directory.path
                 arguments = ["-l", "-i"]
             } else {
                 let rc = directory.appendingPathComponent("bashrc")
                 // 自定义 --rcfile 不经过 /etc/profile；先加载 macOS 标准命令路径，再交给用户配置。
-                try Self.write("if [[ -x /usr/libexec/path_helper ]]; then eval \"$(/usr/libexec/path_helper -s)\"; fi\n[[ -r \"$HOME/.bashrc\" ]] && builtin source \"$HOME/.bashrc\"\n" + sourceScript, to: rc)
+                try Self.write("if [[ -x /usr/libexec/path_helper ]]; then eval \"$(/usr/libexec/path_helper -s)\"; fi\n[[ -r \"$HOME/.bashrc\" ]] && builtin source \"$HOME/.bashrc\"\n" + sourceScript + historyScript, to: rc)
                 arguments = ["--noprofile", "--rcfile", rc.path, "-i"]
             }
         } catch {

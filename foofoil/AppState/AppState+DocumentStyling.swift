@@ -116,6 +116,9 @@ extension AppState {
 
     /// 文本通道（AppKit）使用的字体；未自选时代码用等宽字体，其余内容回退通道默认字体。
     func documentFont(size: CGFloat) -> NSFont {
+        if terminalConfiguration != nil {
+            return DocumentFontCatalog.terminalFont(named: documentStylingFontName, size: size)
+        }
         if documentStylingFontName == nil, prefersMonospacedDocumentFonts {
             return DocumentFontCatalog.defaultCodeFont(size: size)
         }

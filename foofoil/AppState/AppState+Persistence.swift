@@ -37,7 +37,15 @@ extension AppState {
                let source = FoilInformation.sourceURL(for: toConfig()) {
                 sourceFingerprint = Self.localSourceFingerprint(for: source)
             }
-            let config = toConfig()
+            var config = toConfig()
+            if let session = terminalSession, let latest = HistoryRepository.shared.config(id: id) {
+                // 并排窗口只更新自己的会话，保留同一历史项中已保存的其他会话。
+                let saved = latest.terminalHistory ?? TerminalHistoryRecord.legacy(latest.terminalScrollback)
+                let current = config.terminalHistory?.filter { $0.id == session.id } ?? []
+                config.terminalHistory = TerminalHistoryRecord.merged(saved.filter { $0.id != session.id }, with: current)
+                let completed = completedTerminalHistory(config.terminalHistory ?? [])
+                for related in relatedTerminalSessions { related.updatePreviousHistory(completed) }
+            }
             let trimmedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
             if terminalConfiguration != nil || archiveSession != nil || appleMusicReference != nil || isCamera || imageURL != nil || webURL != nil || textURL != nil || extensionSession != nil || !trimmedText.isEmpty {
                 HistoryManager.shared.addToHistory(config)
@@ -92,7 +100,8 @@ extension AppState {
             self.customTitle = config.customTitle
             terminalSession?.stop()
             terminalConfiguration = config.terminalConfiguration
-            terminalSession = config.terminalConfiguration.map { TerminalSession(configuration: $0, previousOutput: isIncognito ? nil : config.terminalScrollback) }
+            terminalSession = config.terminalConfiguration.map { TerminalSession(configuration: $0, previousOutput: isIncognito ? nil : config.terminalScrollback,
+                history: isIncognito ? nil : config.terminalHistory.map(completedTerminalHistory)) }
             configureTerminalSnapshotSaving()
             self.imageSource = config.imageSource
             self.showBorder = config.showBorder
@@ -336,7 +345,7 @@ extension AppState {
                 showCodeLineNumbers: showCodeLineNumbers,
                 readOnlyPresentation: agentReadOnly,
                 terminalConfiguration: terminalConfiguration,
-                terminalScrollback: isIncognito ? nil : terminalSession?.outputSnapshot
+                terminalHistory: isIncognito ? nil : terminalSession?.historySnapshot
             )
         }
 

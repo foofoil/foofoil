@@ -164,7 +164,7 @@ Terminal programs can opt in to Kitty keyboard disambiguation (flag 1) to distin
 
 Use `foil list --scope all`, `reveal`, `hide`, `inspect`, `set` and `close --scope all` for general windows, and `foil terminal create` for terminals. Existing `show FILE`, `update` and default `list/close` retain their owned read-only Agent presentation scope.
 
-Terminal creation and reopening a closed terminal start immediately with its saved optional environment and startup script. Revealing a running terminal keeps its session. Automatic app restoration waits for user activation. Ordinary terminals retain up to 500 lines / 128 KiB of read-only previous output; incognito terminals do not persist output.
+Terminal creation and reopening a closed terminal start immediately with its saved optional environment and startup script. Revealing a running terminal keeps its session. Automatic app restoration waits for user activation. The terminal sidebar lists completed sessions. Expand a session to select and copy output in the current terminal theme. Use the trash button beside a session to delete it. In supported local shells, the arrow beside a recorded command inserts it at the current prompt without running it. SSH sessions retain output for reading. Saved history is limited to 500 lines and 128 KiB in total. Incognito sessions do not save history.
 
 The clipboard icon in the blank foil’s opening row opens the current clipboard content. It is disabled when there is nothing to open and follows normal or incognito mode.
 

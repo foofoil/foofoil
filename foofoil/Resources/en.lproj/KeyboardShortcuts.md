@@ -68,7 +68,9 @@ EPUB chapter navigation follows reading order and skips subsections. Use Go → 
 Apple Music queues also use the common list navigation shortcuts and list search. Apple Music foils support the common border toggle shortcut. In an audio foil, ⌘C (Edit → Copy Cover, or the context menu) copies the current cover image; it is disabled when the foil has no cover. Video foils keep their existing behavior.
 
 
-When the sidebar has keyboard focus, ↑ / ↓ navigate visible rows and open the selected file; ← collapses a directory or moves to its parent. → and Return expand a directory, or enter its first child when already expanded. Space or Return toggles playback on the highlighted audio or video item; double-clicking one starts playback. Return opens other files. This applies to archive trees and other navigation sidebars, in both windowed and full-screen foils. Selection uses the accent color while focused and gray when focus moves to the content or another window. Search fields keep their normal text-editing keys.
+When the sidebar has keyboard focus, ↑ / ↓ navigate visible rows and open the selected file; ← collapses a directory or moves to its parent. → and Return expand a directory, or enter its first child when already expanded. Space or Return toggles playback on the highlighted audio or video item; double-clicking one starts playback. Return opens other files. This applies to archive trees and file lists, in both windowed and full-screen foils. Selection uses the accent color while focused and gray when focus moves to the content or another window. Search fields keep their normal text-editing keys.
+
+Terminal session history uses the standard sidebar visibility and side-switching shortcuts. ⌘F searches the live terminal and saved sessions. Advancing to a history match opens its session in the sidebar.
 
 In PDF page thumbnails, arrow keys or Ctrl+F/B/P/N move the highlight through the grid and immediately open the selected page.
 
@@ -83,7 +85,7 @@ Read-only presentations created through foil also support the border toggle for 
 | --- | --- | --- | --- |
 {{view}}
 
-In a terminal foil, ⌘K (View → Clear Terminal Content) clears earlier screen content, scrollback, and saved output from a previous session while keeping the current prompt, input, and Shell session. Its binding can be changed in Keyboard Shortcuts → Content Display. In a terminal foil, Save As (⌘⇧S) appears as “Export Terminal Transcript…” and exports the retained output, including previous session output, as UTF-8 text.
+In a terminal foil, ⌘K (View → Clear Terminal Content) clears the terminal display and its scrollback while keeping the current prompt, input, shell session, and session history. Its binding can be changed in Keyboard Shortcuts → Content Display. In a terminal foil, Save As (⌘⇧S) appears as “Export Terminal Transcript…” and exports the retained output, including previous session output, as UTF-8 text.
 
 Use **View → Reload Content** (default ⌘R) to reread the current local file or reload a web page. The current foil, its window settings, and the document reading position are retained. Reopening a document from history also restores its reading position.
 

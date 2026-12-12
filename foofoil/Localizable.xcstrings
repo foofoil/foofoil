@@ -3209,6 +3209,98 @@
         }
       }
     },
+    "Copy Terminal Session Output": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Session Output"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制会话输出"
+          }
+        }
+      }
+    },
+    "Terminal History Sidebar": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Session History"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会话历史"
+          }
+        }
+      }
+    },
+    "Delete Terminal History Session": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Delete Session" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "删除会话" } }
+      }
+    },
+    "Delete Terminal History Session Message": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "This session and its saved output will be permanently deleted." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "这条会话及其保存的输出将永久删除。" } }
+      }
+    },
+    "Terminal History Empty": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Session History"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无会话历史"
+          }
+        }
+      }
+    },
+    "Terminal History Legacy": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Earlier Output"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "较早的记录"
+          }
+        }
+      }
+    },
+    "Insert Terminal History Command": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insert at Terminal Cursor"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "插入到终端光标处"
+          }
+        }
+      }
+    },
     "Show Terminal History": {
       "localizations": {
         "en": {
