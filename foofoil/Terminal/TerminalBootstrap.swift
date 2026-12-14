@@ -8,7 +8,8 @@ nonisolated struct TerminalBootstrap {
     let environment: [String: String]
     let workingDirectory: String
 
-    init(configuration: TerminalLaunchConfiguration, terminalID: String, historyToken: String? = nil) throws {
+    init(configuration: TerminalLaunchConfiguration, terminalID: String, historyToken: String? = nil,
+         askPassSocket: String? = nil, sshDiagnosticsPath: String? = nil) throws {
         if let ssh = configuration.ssh {
             guard ssh.host.range(of: "^[A-Za-z0-9_:][A-Za-z0-9_.:-]*$", options: .regularExpression) != nil,
                   ssh.username.range(of: "^[A-Za-z0-9_][A-Za-z0-9_.-]*$", options: .regularExpression) != nil,
@@ -33,8 +34,15 @@ nonisolated struct TerminalBootstrap {
             commands.append("printf '\\033]777;foofoil-ready-\(terminalID)\\007'")
             // 远端登录 shell 执行初始化后，以交互 shell 继承目录和导出的环境。
             commands.append("exec \"${SHELL:-/bin/sh}\" -i")
-            arguments = ["-tt", "-p", String(ssh.port), "-l", ssh.username, "--", ssh.host, commands.joined(separator: "\n")]
+            let diagnostics = sshDiagnosticsPath.map { ["-E", $0, "-o", "LogVerbose=\(TerminalSSHDiagnostics.logPatterns)"] } ?? []
+            arguments = diagnostics + ["-tt", "-p", String(ssh.port), "-l", ssh.username, "--", ssh.host, commands.joined(separator: "\n")]
             var env = Self.shellEnvironment(inheriting: ProcessInfo.processInfo.environment)
+            if let askPassSocket, let executable = Bundle.main.executableURL?.path {
+                env["SSH_ASKPASS"] = executable
+                env["SSH_ASKPASS_REQUIRE"] = "force"
+                env[TerminalSSHAskPass.socketEnvironmentKey] = askPassSocket
+                env.removeValue(forKey: "SSH_ASKPASS_PROMPT")
+            }
             env["TERM"] = "xterm-256color"
             env["COLORTERM"] = "truecolor"
             environment = env

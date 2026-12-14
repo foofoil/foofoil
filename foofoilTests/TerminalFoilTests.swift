@@ -877,6 +877,68 @@ struct TerminalFoilTests {
         }
     }
 
+    @Test func sshPasswordPromptExcludesOtherAuthenticationChallenges() {
+        #expect(TerminalSSHAskPass.accountPasswordHost(in: "alice@example.com's password: ", username: "alice") == "example.com")
+        #expect(TerminalSSHAskPass.accountPasswordHost(in: "alice@server-alias's password: ", username: "alice") == "server-alias")
+        #expect(TerminalSSHAskPass.accountPasswordHost(in: "(alice@example.com) alice@example.com's password: ", username: "alice") == nil)
+        #expect(TerminalSSHAskPass.accountPasswordHost(in: "jump@example.com's password: ", username: "alice") == nil)
+        #expect(TerminalSSHAskPass.accountPasswordHost(in: "Enter alice@example.com's old password: ", username: "alice") == nil)
+        #expect(!TerminalSSHAskPass.isValidPassword("one\ntwo"))
+        #expect(!TerminalSSHAskPass.isValidPassword(String(repeating: "密", count: 342)))
+    }
+
+    @Test func sshAuthenticationDiagnosticsIdentifyOnlyTheOriginalClient() {
+        let finished = "sshconnect2.c:ssh_userauth2():486 (bin=/usr/bin/ssh, pid=123): Authenticated to example.com ([127.0.0.1]:22) using \"password\".\r\n"
+        let partial = "sshconnect2.c:input_userauth_failure():641 (bin=/usr/bin/ssh, pid=123): Authenticated using \"password\" with partial success.\r\n"
+        #expect(TerminalSSHDiagnostics.classify(finished, pid: 123) == .authenticated(usingPassword: true))
+        #expect(TerminalSSHDiagnostics.classify(partial, pid: 123) == .passwordAccepted)
+        #expect(TerminalSSHDiagnostics.classify(finished.replacingOccurrences(of: "password", with: "publickey"), pid: 123) == .authenticated(usingPassword: false))
+        #expect(TerminalSSHDiagnostics.classify(finished, pid: 456) == .visible)
+        #expect(TerminalSSHDiagnostics.classify("Permission denied, please try again.\r\n", pid: 123) == .visible)
+    }
+
+    @Test func sshInteractivePasswordPromptIsDistinctFromAnAccountPassword() {
+        let prompt = "(alice@node.example) Password: "
+        #expect(TerminalSSHAskPass.accountPasswordHost(in: prompt, username: "alice") == nil)
+        #expect(TerminalSSHAskPass.interactivePasswordHost(in: prompt, username: "alice") == "node.example")
+        #expect(TerminalSSHAskPass.interactivePasswordHost(in: "(alice@2001:db8::1) password:", username: "alice") == "2001:db8::1")
+        #expect(TerminalSSHAskPass.interactivePasswordHost(in: "(jump@node.example) Password: ", username: "alice") == nil)
+        #expect(TerminalSSHAskPass.interactivePasswordHost(in: "(alice@node.example) Verification code: ", username: "alice") == nil)
+        #expect(TerminalSSHAskPass.interactivePasswordHost(in: "(alice@node.example) New password: ", username: "alice") == nil)
+        #expect(TerminalSSHAskPass.interactivePasswordHost(in: "(alice@node.example) Password:\nApproval needed", username: "alice") == nil)
+    }
+
+    @Test func sshPasswordsAreScopedByHostUsernameAndPort() {
+        let ssh = TerminalLaunchConfiguration.SSH(host: "Example.COM", username: "alice", port: 2222)
+        #expect(TerminalSSHPasswordStore.account(for: ssh) == "alice@[example.com]:2222")
+        #expect(TerminalSSHPasswordStore.account(for: ssh) != TerminalSSHPasswordStore.account(for: .init(host: "example.com", username: "alice")))
+        #expect(TerminalSSHPasswordStore.account(for: ssh) != TerminalSSHPasswordStore.account(for: .init(host: "example.com", username: "Alice", port: 2222)))
+    }
+
+    @Test func sshAskPassWaitsForTheRequestAfterAcceptingTheConnection() async throws {
+        let listener = try TerminalSSHAskPassListener { client, prompt, _ in
+            #expect(prompt == "alice@example.com's password: ")
+            client.respond(.terminal)
+        }
+        let path = listener.path
+        let response = try await Task.detached {
+            let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+            try #require(fd >= 0)
+            defer { Darwin.close(fd) }
+            AgentSocketIO.configure(fd, seconds: 2)
+            var address = try AgentSocketIO.address(path)
+            let connected = withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+            } }
+            try #require(connected == 0)
+            try await Task.sleep(for: .milliseconds(100))
+            try AgentSocketIO.write(Data("alice@example.com's password: ".utf8), to: fd)
+            return try AgentSocketIO.read(fd, limit: 1, deadline: .now.addingTimeInterval(2))
+        }.value
+        withExtendedLifetime(listener) {}
+        #expect(response == Data([TerminalSSHAskPass.Reply.terminal.rawValue]))
+    }
+
     @Test func failedSSHConnectionKeepsOutputAndDoesNotCloseFoil() async throws {
         let session = TerminalSession(configuration: .init(ssh: .init(host: "127.0.0.1", username: "test")))
         var closed = false

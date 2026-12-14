@@ -8,6 +8,10 @@ import Darwin
 @MainActor
 final class TerminalSession: NSObject, ObservableObject, @preconcurrency LocalProcessTerminalViewDelegate {
     enum State: Equatable { case waiting, running, closing, exited(Int32?), failed(String) }
+    struct SSHPasswordPrompt {
+        let destination: TerminalLaunchConfiguration.SSH
+        let isAccountPassword: Bool
+    }
     let id = UUID().uuidString
     let configuration: TerminalLaunchConfiguration
     @Published private(set) var previousHistory: [TerminalHistoryRecord]
@@ -48,6 +52,23 @@ final class TerminalSession: NSObject, ObservableObject, @preconcurrency LocalPr
     private var closing: Task<Void, Never>?
     private var managedPID: pid_t?
     private var finalExitCode: Int32?
+    private var sshAskPass: TerminalSSHAskPassListener?
+    private var sshDiagnostics: TerminalSSHDiagnostics?
+    private var passwordRequest: (client: TerminalSSHAskPassListener.Client, prompt: SSHPasswordPrompt)?
+    private var passwordToRemember: (password: String, destination: TerminalLaunchConfiguration.SSH)?
+    private var passwordAccepted = false
+    private var triedSavedPassword = false
+    private var cancelledSSHPassword = false
+    @Published var allowsSSHPasswordStorage = true {
+        didSet {
+            if !allowsSSHPasswordStorage { passwordToRemember = nil }
+        }
+    }
+    @Published private(set) var sshPasswordPrompt: SSHPasswordPrompt? {
+        didSet { view.blocksKeyboardInput = needsSSHPassword }
+    }
+    var needsSSHPassword: Bool { sshPasswordPrompt != nil }
+    @Published private(set) var sshPasswordSaveFailed = false
     var stateName: String {
         switch state { case .waiting: return "waiting"; case .running: return "running"; case .closing: return "closing"; case .exited: return "exited"; case .failed: return "failed" }
     }
@@ -357,8 +378,25 @@ final class TerminalSession: NSObject, ObservableObject, @preconcurrency LocalPr
 
     func start() {
         guard state == .waiting else { return }
+        if configuration.ssh != nil {
+            do {
+                let listener = try TerminalSSHAskPassListener { [weak self] client, prompt, parent in
+                    guard let self else { return }
+                    self.handleSSHAskPass(client, prompt: prompt, parent: parent)
+                }
+                sshDiagnostics = try TerminalSSHDiagnostics(directory: listener.directory) { [weak self] line in
+                    self?.handleSSHDiagnostic(line)
+                }
+                sshAskPass = listener
+            } catch {
+                // 本地凭证通道无法建立时，保留系统 SSH 的普通终端认证。
+                sshAskPass = nil
+                sshDiagnostics = nil
+            }
+        }
         do {
-            let launch = try TerminalBootstrap(configuration: configuration, terminalID: id, historyToken: historyToken)
+            let launch = try TerminalBootstrap(configuration: configuration, terminalID: id, historyToken: historyToken,
+                                               askPassSocket: sshAskPass?.path, sshDiagnosticsPath: sshDiagnostics?.path)
             bootstrap = launch
             state = .running
             view.startProcess(executable: launch.shell, args: launch.arguments,
@@ -366,8 +404,96 @@ final class TerminalSession: NSObject, ObservableObject, @preconcurrency LocalPr
             hasStarted = view.process.running
             if hasStarted { startedAt = Date() }
             managedPID = hasStarted ? view.process.shellPid : nil
-            if !view.process.running { state = .failed("TERMINAL_START_FAILED"); launch.cleanup(); bootstrap = nil }
-        } catch { state = .failed((error as? AgentFailure)?.code ?? "TERMINAL_START_FAILED") }
+            if !view.process.running {
+                state = .failed("TERMINAL_START_FAILED")
+                launch.cleanup()
+                bootstrap = nil
+                sshDiagnostics = nil
+                sshAskPass = nil
+            }
+        } catch {
+            sshDiagnostics = nil
+            sshAskPass = nil
+            state = .failed((error as? AgentFailure)?.code ?? "TERMINAL_START_FAILED")
+        }
+    }
+
+    private func handleSSHAskPass(_ client: TerminalSSHAskPassListener.Client, prompt: String, parent: pid_t) {
+        guard state == .running, var destination = configuration.ssh else { client.respond(.cancel); return }
+        guard managedPID == parent else { client.respond(.terminal); return }
+        let accountHost = TerminalSSHAskPass.accountPasswordHost(in: prompt, username: destination.username)
+        guard let host = accountHost ?? TerminalSSHAskPass.interactivePasswordHost(in: prompt, username: destination.username) else {
+            if prompt.hasSuffix("'s old password: ") {
+                passwordToRemember = nil
+                passwordAccepted = false
+            }
+            client.respond(.terminal)
+            return
+        }
+        guard passwordRequest == nil else { client.respond(.cancel); return }
+        // 用 OpenSSH 解析后的主机身份查找凭证，避免重用配置中改指向的 SSH 别名。
+        destination.host = host
+        let passwordPrompt = SSHPasswordPrompt(destination: destination, isAccountPassword: accountHost != nil)
+        passwordRequest = (client, passwordPrompt)
+        // keyboard-interactive 的提示由服务端提供。只收集当前响应，不读取或写入钥匙串。
+        guard passwordPrompt.isAccountPassword else {
+            sshPasswordPrompt = passwordPrompt
+            return
+        }
+        passwordToRemember = nil
+        passwordAccepted = false
+        guard allowsSSHPasswordStorage, !triedSavedPassword else {
+            sshPasswordPrompt = passwordPrompt
+            return
+        }
+        triedSavedPassword = true
+        Task { [weak self, weak client] in
+            let password = await TerminalSSHPasswordStore.load(for: destination)
+            guard let self, let client, self.passwordRequest?.client === client else { return }
+            if self.allowsSSHPasswordStorage, let password, TerminalSSHAskPass.isValidPassword(password) {
+                self.submitSSHPassword(password, remember: false)
+            } else {
+                self.sshPasswordPrompt = passwordPrompt
+            }
+        }
+    }
+
+    func submitSSHPassword(_ password: String, remember: Bool) {
+        guard let request = passwordRequest, TerminalSSHAskPass.isValidPassword(password) else { return }
+        if request.prompt.isAccountPassword {
+            passwordToRemember = remember && allowsSSHPasswordStorage ? (password, request.prompt.destination) : nil
+        }
+        passwordRequest = nil
+        sshPasswordPrompt = nil
+        request.client.respond(.password, password: password)
+    }
+
+    func cancelSSHPassword() {
+        guard let request = passwordRequest else { return }
+        cancelledSSHPassword = true
+        if let managedPID { kill(managedPID, SIGTERM) }
+        passwordRequest = nil
+        sshPasswordPrompt = nil
+        request.client.respond(.cancel)
+    }
+
+    private func handleSSHDiagnostic(_ line: Data) {
+        let message = String(decoding: line, as: UTF8.self)
+        switch TerminalSSHDiagnostics.classify(message, pid: managedPID ?? 0) {
+        case .visible:
+            view.dataReceived(slice: Array(line)[...])
+        case .passwordAccepted:
+            passwordAccepted = true
+        case .authenticated(let usingPassword):
+            let credential = passwordToRemember
+            passwordToRemember = nil
+            guard allowsSSHPasswordStorage, usingPassword || passwordAccepted, let credential else { return }
+            Task { [weak self] in
+                let saved = await TerminalSSHPasswordStore.save(credential.password, for: credential.destination)
+                self?.sshPasswordSaveFailed = !saved
+            }
+        case .internalMessage: break
+        }
     }
 
     /// PTY 前台组和同一会话中的后台任务都参与判断；无法读取进程快照时保守确认。
@@ -395,6 +521,10 @@ final class TerminalSession: NSObject, ObservableObject, @preconcurrency LocalPr
         // 会话已结束：没有残留进程需要清理，不重复走一遍挂断流程。
         if case .exited = state { return Task<Void, Never> {} }
         snapshotSave?.cancel(); snapshotSave = nil
+        passwordRequest?.client.respond(.cancel)
+        passwordRequest = nil
+        sshPasswordPrompt = nil
+        passwordToRemember = nil
         setShellPrompt(false)
         let pid = managedPID ?? 0
         state = .closing
@@ -414,9 +544,12 @@ final class TerminalSession: NSObject, ObservableObject, @preconcurrency LocalPr
                 if view.process.running { view.terminate() }
             }
             bootstrap?.cleanup(); bootstrap = nil
+            sshDiagnostics?.drain()
+            sshDiagnostics = nil
+            sshAskPass = nil
             managedPID = nil
             // SSH 异常退出时保留终端输出，供用户查看连接错误并重试。
-            let sshFailed = endedByShell && configuration.ssh != nil && finalExitCode != 0
+            let sshFailed = endedByShell && configuration.ssh != nil && finalExitCode != 0 && !cancelledSSHPassword
             state = sshFailed ? .failed("SSH_SESSION_FAILED") : .exited(finalExitCode)
             onOutputSnapshotChanged?()
             if endedByShell && !sshFailed {
@@ -465,6 +598,7 @@ final class TerminalSession: NSObject, ObservableObject, @preconcurrency LocalPr
     func setTerminalTitle(source: LocalProcessTerminalView, title: String) {}
     func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
     func processTerminated(source: TerminalView, exitCode: Int32?) {
+        sshDiagnostics?.drain()
         finalExitCode = exitCode.map { status in
             let signal = status & 0x7f
             return signal == 0 ? (status >> 8) & 0xff : 128 + signal
@@ -846,7 +980,9 @@ final class FoilTerminalView: LocalProcessTerminalView {
 
     var outputDidChange: (() -> Void)?
     var inputMaySubmit: (() -> Void)?
+    var blocksKeyboardInput = false
     override func send(source: TerminalView, data: ArraySlice<UInt8>) {
+        guard !blocksKeyboardInput else { return }
         // 在 Shell 的忙碌标记返回前也禁止回填。由应用送出的括号粘贴完整保留编辑状态。
         if !data.starts(with: EscapeSequences.bracketedPasteStart),
            data.contains(where: { $0 == 4 || $0 == 10 || $0 == 13 || $0 == 15 }) {

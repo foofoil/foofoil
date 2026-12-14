@@ -19,6 +19,11 @@ private func runApp() {
     app.run()
 }
 
+if CommandLine.arguments.count == 2,
+   let socket = ProcessInfo.processInfo.environment[TerminalSSHAskPass.socketEnvironmentKey] {
+    TerminalSSHAskPass.run(path: socket, prompt: CommandLine.arguments[1])
+}
+
 MainActor.assumeIsolated {
     runApp()
 }

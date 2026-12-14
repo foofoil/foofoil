@@ -17038,6 +17038,74 @@
         }
       }
     },
+    "Terminal SSH Interactive Password Destination": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH password prompt from %1$@@%2$@ (port %3$lld)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@@%2$@（端口 %3$lld）发来的 SSH 密码提示"
+          }
+        }
+      }
+    },
+    "Terminal SSH Password": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Password"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "密码"
+          }
+        }
+      }
+    },
+    "Terminal SSH Password Destination": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH password for %1$@@%2$@ (port %3$lld)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@@%2$@（端口 %3$lld）的 SSH 密码"
+          }
+        }
+      }
+    },
+    "Terminal SSH Password Save Failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t save the SSH password in Keychain."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法将 SSH 密码保存到钥匙串。"
+          }
+        }
+      }
+    },
     "Terminal SSH Port": {
       "extractionState": "manual",
       "localizations": {
@@ -17242,6 +17310,23 @@
         }
       }
     },
+    "Terminal SSH Authenticate": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接"
+          }
+        }
+      }
+    },
     "Terminal SSH Failed": {
       "extractionState": "manual",
       "localizations": {
@@ -17255,6 +17340,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "SSH 会话异常结束，请查看终端输出了解详情。"
+          }
+        }
+      }
+    },
+    "Terminal SSH Remember Password": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remember password in Keychain"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在钥匙串中记住密码"
           }
         }
       }

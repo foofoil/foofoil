@@ -16,6 +16,13 @@ struct TerminalFoilView: View {
                 TerminalSurface(session: session, font: appState.documentFont(size: CGFloat(appState.textFontSize)),
                     foregroundColor: appState.documentTextColor, backgroundColor: appState.contentBackgroundColor, isSearching: search.isPresented)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .allowsHitTesting(!session.needsSSHPassword)
+            }
+            if let prompt = session.sshPasswordPrompt {
+                TerminalSSHPasswordForm(prompt: prompt, session: session)
+            }
+            if session.sshPasswordSaveFailed {
+                Text("Terminal SSH Password Save Failed").font(.caption).foregroundStyle(.red).padding(6)
             }
             switch session.state {
             case .waiting:
@@ -49,6 +56,52 @@ struct TerminalFoilView: View {
         .padding(8)
         .foregroundStyle(Color(nsColor: appState.documentTextColor ?? .textColor))
         .background(Color(nsColor: appState.contentBackgroundColor ?? .textBackgroundColor))
+        .onChange(of: session.needsSSHPassword) { _, needsPassword in
+            if !needsPassword { session.view.window?.makeFirstResponder(session.view) }
+        }
+    }
+}
+
+private struct TerminalSSHPasswordForm: View {
+    let prompt: TerminalSession.SSHPasswordPrompt
+    @ObservedObject var session: TerminalSession
+    @State private var password = ""
+    @State private var remember = false
+    @FocusState private var passwordFocused: Bool
+
+    private var canSubmit: Bool { TerminalSSHAskPass.isValidPassword(password) }
+
+    var body: some View {
+        let ssh = prompt.destination
+        let title = prompt.isAccountPassword ? NSLocalizedString("Terminal SSH Password Destination", comment: "")
+            : NSLocalizedString("Terminal SSH Interactive Password Destination", comment: "")
+        VStack(alignment: .leading, spacing: 8) {
+            Text(String(format: title, ssh.username, ssh.host, ssh.port)).font(.headline)
+            SecureField("Terminal SSH Password", text: $password)
+                .focused($passwordFocused)
+                .onSubmit { submit() }
+            if prompt.isAccountPassword && session.allowsSSHPasswordStorage {
+                Toggle("Terminal SSH Remember Password", isOn: $remember).toggleStyle(.checkbox)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel") { session.cancelSSHPassword() }
+                Button("Terminal SSH Authenticate") { submit() }
+                    .disabled(!canSubmit)
+            }
+        }
+        .padding(12)
+        .onAppear { passwordFocused = true }
+        .onChange(of: session.allowsSSHPasswordStorage) { _, allowed in
+            if !allowed { remember = false }
+        }
+    }
+
+    private func submit() {
+        guard canSubmit else { return }
+        session.submitSSHPassword(password, remember: remember)
+        password = ""
+        remember = false
     }
 }
 
@@ -60,7 +113,11 @@ private struct TerminalSurface: NSViewRepresentable {
     let isSearching: Bool
     func makeNSView(context: Context) -> TerminalSearchViewport {
         let container = TerminalSearchViewport(terminal: session.view)
-        if !isSearching { DispatchQueue.main.async { session.view.window?.makeFirstResponder(session.view) } }
+        if !isSearching {
+            DispatchQueue.main.async {
+                if !session.needsSSHPassword { session.view.window?.makeFirstResponder(session.view) }
+            }
+        }
         return container
     }
     func updateNSView(_ view: TerminalSearchViewport, context: Context) {
@@ -170,6 +227,7 @@ extension AppState {
     }
 
     func configureTerminalSnapshotSaving() {
+        terminalSession?.allowsSSHPasswordStorage = !isIncognito
         terminalSession?.onOutputSnapshotChanged = isIncognito ? nil : { [weak self] in self?.saveState() }
         let session = terminalSession
         session?.onConnected = isIncognito ? nil : { [weak self, weak session] in
