@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import SwiftTerm
 
@@ -67,6 +68,7 @@ private struct TerminalSSHPasswordForm: View {
     @ObservedObject var session: TerminalSession
     @State private var password = ""
     @State private var remember = false
+    @State private var inputSource = TerminalPasswordInputSource()
     @FocusState private var passwordFocused: Bool
 
     private var canSubmit: Bool { TerminalSSHAskPass.isValidPassword(password) }
@@ -80,6 +82,11 @@ private struct TerminalSSHPasswordForm: View {
             SecureField("Terminal SSH Password", text: $password)
                 .focused($passwordFocused)
                 .onSubmit { submit() }
+            if let status = inputSource.status {
+                Text(LocalizedStringKey(status == .switched ? "Terminal SSH Input Source Switched" : "Terminal SSH Input Source Non-English"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             if prompt.isAccountPassword && session.allowsSSHPasswordStorage {
                 Toggle("Terminal SSH Remember Password", isOn: $remember).toggleStyle(.checkbox)
             }
@@ -91,7 +98,26 @@ private struct TerminalSSHPasswordForm: View {
             }
         }
         .padding(12)
-        .onAppear { passwordFocused = true }
+        .onAppear {
+            if session.view.window?.isKeyWindow == true { inputSource.begin() }
+            passwordFocused = true
+        }
+        .onDisappear { inputSource.end() }
+        .onChange(of: passwordFocused) { _, focused in
+            if focused, session.view.window?.isKeyWindow == true {
+                inputSource.begin()
+            } else {
+                inputSource.end()
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notification in
+            if passwordFocused, notification.object as? NSWindow === session.view.window { inputSource.begin() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { notification in
+            if notification.object as? NSWindow === session.view.window { inputSource.end() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSTextInputContext.keyboardSelectionDidChangeNotification)
+            .receive(on: RunLoop.main)) { _ in inputSource.selectionChanged() }
         .onChange(of: session.allowsSSHPasswordStorage) { _, allowed in
             if !allowed { remember = false }
         }

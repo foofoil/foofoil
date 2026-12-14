@@ -17038,6 +17038,40 @@
         }
       }
     },
+    "Terminal SSH Input Source Switched": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switched to a keyboard layout for English input."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已切换为英文输入。"
+          }
+        }
+      }
+    },
+    "Terminal SSH Input Source Non-English": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non-English input is active."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前为非英文输入。"
+          }
+        }
+      }
+    },
     "Terminal SSH Interactive Password Destination": {
       "extractionState": "manual",
       "localizations": {

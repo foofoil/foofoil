@@ -915,6 +915,69 @@ struct TerminalFoilTests {
         #expect(TerminalSSHPasswordStore.account(for: ssh) != TerminalSSHPasswordStore.account(for: .init(host: "example.com", username: "Alice", port: 2222)))
     }
 
+    @Test func sshPasswordInputTemporarilySelectsThePreferredASCIIKeyboard() {
+        var selectedID = "ime"
+        let source: (String) -> TerminalPasswordInputSource.Source = { id in
+            .init(id: id, isASCIICapable: id != "ime", select: { selectedID = id; return true })
+        }
+        var input = TerminalPasswordInputSource(current: { source(selectedID) }, preferred: { source("layout") })
+
+        input.begin()
+        #expect(input.status == .switched)
+        #expect(selectedID == "layout")
+        input.selectionChanged()
+        #expect(input.status == .switched)
+        input.end()
+        #expect(input.status == nil)
+        #expect(selectedID == "ime")
+
+        selectedID = "another-layout"
+        input.begin()
+        #expect(input.status == nil)
+        #expect(selectedID == "another-layout")
+        input.end()
+        #expect(selectedID == "another-layout")
+    }
+
+    @Test func sshPasswordInputShowsAHintWhenTheKeyboardCannotBeSwitched() {
+        var selectedID = "ime"
+        var input = TerminalPasswordInputSource(current: {
+            .init(id: selectedID, isASCIICapable: selectedID == "layout", select: { false })
+        }, preferred: {
+            .init(id: "layout", isASCIICapable: true, select: { false })
+        })
+
+        input.begin()
+        #expect(input.status == .nonEnglish)
+        selectedID = "layout"
+        input.selectionChanged()
+        #expect(input.status == nil)
+        input.end()
+        #expect(selectedID == "layout")
+    }
+
+    @Test func sshPasswordInputRespectsManualChangesDuringEditing() {
+        var selectedID = "ime"
+        let source: (String) -> TerminalPasswordInputSource.Source = { id in
+            .init(id: id, isASCIICapable: id == "layout", select: { selectedID = id; return true })
+        }
+        var input = TerminalPasswordInputSource(current: { source(selectedID) }, preferred: { source("layout") })
+
+        input.begin()
+        selectedID = "another-ime"
+        input.selectionChanged()
+        #expect(input.status == .nonEnglish)
+        input.end()
+        input.begin()
+        #expect(input.status == .nonEnglish)
+        #expect(selectedID == "another-ime")
+        selectedID = "layout"
+        input.selectionChanged()
+        #expect(input.status == nil)
+        input.end()
+        #expect(selectedID == "layout")
+    }
+
     @Test func sshAskPassWaitsForTheRequestAfterAcceptingTheConnection() async throws {
         let listener = try TerminalSSHAskPassListener { client, prompt, _ in
             #expect(prompt == "alice@example.com's password: ")
