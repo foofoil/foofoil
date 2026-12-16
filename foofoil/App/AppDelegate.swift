@@ -36,7 +36,6 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
     var extensionMenu: NSMenu?
     var extensionMenuItem: NSMenuItem?
     var windowMenu: NSMenu?
-    var contentModeCancellables = Set<AnyCancellable>()
     var appleMusicLinkTask: Task<Void, Never>?
     var didOpenFiles = false
     private var didFinishStartup = false
@@ -380,6 +379,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
     public func removeWindowController(_ controller: FloatingWindowController) {
         guard let index = windowControllers.firstIndex(where: { $0 === controller }) else { return }
         ContentCache.shared.retire(controller.appState.cachedContentPaths)
+        controller.contentModeCancellables.removeAll()
         windowControllers.remove(at: index)
         ContentCache.shared.protect(Set(windowControllers.map { $0.appState.id }), paths: Set(windowControllers.flatMap { $0.appState.cachedContentPaths }))
         syncFoilSpaceJoining()
@@ -418,7 +418,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
                 self.updateExtractTextMenuItem()
                 self.updateExtractImageSubjectMenuItem()
             }
-            .store(in: &contentModeCancellables)
+            .store(in: &controller.contentModeCancellables)
 
         controller.appState.$fileList
             .sink { [weak self, weak controller] _ in
@@ -427,7 +427,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
                 self.updateExtractTextMenuItem()
                 self.updateExtractImageSubjectMenuItem()
             }
-            .store(in: &contentModeCancellables)
+            .store(in: &controller.contentModeCancellables)
 
         controller.appState.$extensionSession
             .sink { [weak self, weak controller] _ in
@@ -436,7 +436,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
                 self.updateExtractTextMenuItem()
                 self.updateExtractImageSubjectMenuItem()
             }
-            .store(in: &contentModeCancellables)
+            .store(in: &controller.contentModeCancellables)
 
         // 只读正文与可编辑文本的切换决定上下键归属（滚动或切项），需同步“前往”菜单键位。
         Publishers.Merge(controller.appState.$textURL.map { _ in () }, controller.appState.$isMarkdownPreview.map { _ in () })
@@ -446,7 +446,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
                     self.updateGoMenuVisibility()
                 }
             }
-            .store(in: &contentModeCancellables)
+            .store(in: &controller.contentModeCancellables)
 
         // MusicKit 队列异步投影完成后刷新通用导航快捷键；@Published 发出时状态尚未提交。
         controller.appState.$builtInNavigatorContributions
@@ -456,7 +456,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
                     self.updateGoMenuVisibility()
                 }
             }
-            .store(in: &contentModeCancellables)
+            .store(in: &controller.contentModeCancellables)
 
         // PPT 目录在后台读取完后才可翻页，提交页列表后再同步图片共用的“前往”菜单。
         controller.appState.pptxNavigationController.$slides
@@ -466,7 +466,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
                     self.updateGoMenuVisibility()
                 }
             }
-            .store(in: &contentModeCancellables)
+            .store(in: &controller.contentModeCancellables)
 
         // 主体检测要等图片载入后才有结论：结论落地时刷新菜单项的可用性与键位。
         controller.appState.$hasExtractableImageSubject
@@ -474,7 +474,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
                 guard let self, let controller, self.activeWindowController === controller else { return }
                 self.updateExtractImageSubjectMenuItem()
             }
-            .store(in: &contentModeCancellables)
+            .store(in: &controller.contentModeCancellables)
 
         // 文字检测同样在图片载入后才出结论：结论落地时刷新"提取文字"的可用性与键位。
         controller.appState.$hasExtractableImageText
@@ -482,7 +482,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
                 guard let self, let controller, self.activeWindowController === controller else { return }
                 self.updateExtractTextMenuItem()
             }
-            .store(in: &contentModeCancellables)
+            .store(in: &controller.contentModeCancellables)
     }
 
     @objc func handleKeyWindowChanged(_ notification: Notification) {

@@ -241,6 +241,8 @@ public class FloatingWindowController: NSWindowController, NSWindowDelegate {
 
     /// 新建空白箔等待异步打开结束的一次性订阅。
     var pendingBlankCloseCancellable: AnyCancellable?
+    /// 由 AppDelegate 注册，箔移出窗口列表时取消菜单订阅。
+    var contentModeCancellables = Set<AnyCancellable>()
     private var cancellables = Set<AnyCancellable>()
     private var isRestoringFrame = false
     private var isLiveResizing = false

@@ -202,6 +202,8 @@ public class FloatingWindow: NSWindow {
     public override func close() {
         endPointerWindowMovement()
         super.close()
+        // 等关窗通知保存完状态再卸下正文，避免 AppKit 当前事件延长内容视图的生命周期。
+        contentView = nil
     }
 
     public override func orderOut(_ sender: Any?) {

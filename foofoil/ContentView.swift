@@ -316,6 +316,7 @@ struct FoilContentView: View {
                 }
         )
         .contextMenu {
+            // 窗口持有菜单所在的视图，菜单操作只能弱引用窗口控制器。
             let controller = (NSApp.delegate as? AppDelegate)?.windowControllers.first {
                 $0.appState === windowState
             }
@@ -325,7 +326,7 @@ struct FoilContentView: View {
                 .configuredKeyboardShortcut("view.togglePin")
 
             if !windowState.isFullScreen {
-                Button {
+                Button { [weak controller] in
                     (controller?.window as? FloatingWindow)?.beginMouseMove()
                 } label: {
                     Label("Move (ContextMenu)", systemImage: "arrow.up.and.down.and.arrow.left.and.right")
@@ -340,8 +341,8 @@ struct FoilContentView: View {
             }
 
             if let controller, controller.canShowNavigatorFromContextMenu {
-                Button {
-                    controller.showNavigatorFromContextMenu()
+                Button { [weak controller] in
+                    controller?.showNavigatorFromContextMenu()
                 } label: {
                     Label("Show Navigator Panel", systemImage: "sidebar.squares.leading")
                 }
@@ -358,7 +359,7 @@ struct FoilContentView: View {
             }
 
             if appState.terminalConfiguration == nil {
-                Button {
+                Button { [weak controller] in
                     if let controller { (NSApp.delegate as? AppDelegate)?.saveContentImage(for: controller) }
                 } label: {
                     Label("Save Content Image", systemImage: "photo")
@@ -366,7 +367,7 @@ struct FoilContentView: View {
                 .keyboardShortcut("s", modifiers: [.command])
                 .disabled(!appState.canSaveContentImage)
             }
-            Button {
+            Button { [weak controller] in
                 if let controller { (NSApp.delegate as? AppDelegate)?.saveAs(for: controller) }
             } label: {
                 Label(windowState.saveAsTitle, systemImage: "square.and.arrow.down")

@@ -312,6 +312,7 @@ final class NavigatorPanelController: NSWindowController {
         panel.parent?.removeChildWindow(panel)
         panel.orderOut(nil)
         panel.close()
+        panel.contentView = nil
     }
 
     /// ⌘H 前先拆掉子窗口关系并 orderOut。addChildWindow 会把 canHide 锁成 false，
