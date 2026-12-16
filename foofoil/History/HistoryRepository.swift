@@ -52,6 +52,10 @@ nonisolated public final class HistoryRepository: @unchecked Sendable {
         (try? database?.untitledTerminalCandidates()) ?? []
     }
 
+    func mediaProgress(key: String) -> MediaProgress? {
+        try? database?.mediaProgress(key: key)
+    }
+
     public func config(id: UUID) -> WindowConfig? {
         guard let database else { return nil }
         return try? database.config(id: id)

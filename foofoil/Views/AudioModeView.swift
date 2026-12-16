@@ -55,6 +55,7 @@ struct AudioModeView: View {
         }
         .onAppear {
             appState.agentMediaController = controller
+            appState.restoreNativeProgress(controller)
             controller.isLooping = appState.shouldLoopCurrentItem
             if appState.resumesMediaPlaybackOnActivation {
                 controller.play()
@@ -175,6 +176,7 @@ struct AudioModeView: View {
             range: appState.currentPlaybackRange,
             autoplay: appState.resumesMediaPlaybackOnActivation
         )
+        appState.restoreNativeProgress(controller)
         var fallback = AudioTrackInfo.fallback(fileName: url.lastPathComponent)
         fallback.artwork = appState.customCoverImage
         info = Self.overlay(fallback, with: appState.fileList?.currentItem?.cue)

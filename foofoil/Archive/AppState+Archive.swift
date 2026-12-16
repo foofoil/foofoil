@@ -124,6 +124,10 @@ extension AppState {
             resetContent()
             originalImageName = source.name
             sourceFingerprint = fingerprint ?? Self.localSourceFingerprint(for: source.primaryURL)
+            if sourceLease == nil {
+                pendingMediaProgress = previousProgress(key: source.progressKey)
+                source.sidebarMode = pendingMediaProgress?.mode
+            }
             restoreArchive(source, sourceLease: sourceLease)
             saveState()
         } catch is CancellationError {

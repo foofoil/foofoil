@@ -80,13 +80,15 @@ Markdown links to existing local files and HTTP(S) websites open in a new incogn
 
 Some HEVC MP4, MOV, M4V, and M4S files tagged `hev1` are opened through a compatibility copy using the system player, without re-encoding or removing HDR information. This requires the source and app cache to share a volume that supports APFS cloning; files on other volumes or with incomplete codec configuration may remain unplayable. Compatibility copies share the source data and do not count their full movie size toward the regular cache limit. History cleanup removes them, and startup cleanup reclaims copies older than one day that are not in use by open windows.
 
+When you close a foil or quit with ⌘Q, foofoil remembers your position in local audio and video files. Reopening a file, playlist, or folder viewed as an audio or video list restores the last file and playback position. Incognito foils do not save progress.
+
 Audio foils show the embedded or same-folder cover as a background. Copy Cover (⌘C, also in the Edit menu and context menu) copies the cover currently shown; it is unavailable when no cover is shown. Video foils do not offer it.
 
 ## Other Documents
 
 Word and rich text documents use a selectable, read-only text preview when supported by macOS; pagination and complex layout may differ from the original. Other documents, and files that cannot be imported, use macOS Quick Look. Window resize shortcuts and ⌘ + scroll work for these previews.
 
-Choose File → Open Directory…{{openDirectoryShortcut}} or drop a folder to browse it. Mixed folders and file batches open in one foil with a directory tree. The folder, image, audio, and video buttons above the sidebar switch between the full tree and existing media lists; types absent from the collection are hidden. Media modes select their first item, and history restores the last sidebar mode. Right-click a supported file in the tree to open it in a new foil.
+Choose File → Open Directory…{{openDirectoryShortcut}} or drop a folder to browse it. Mixed folders and file batches open in one foil with a directory tree. The folder, image, audio, and video buttons above the sidebar switch between the full tree and existing media lists; types absent from the collection are hidden. History restores the last sidebar mode. Right-click a supported file in the tree to open it in a new foil.
 
 ## Apple Music Library
 
@@ -140,7 +142,7 @@ Office ZIP containers (.docx/.docm/.dotx/.dotm, .xlsx/.xlsm/.xlsb/.xltx/.xltm, .
 
 Ordinary ISO 9660 images, including common Joliet/Rock Ridge extensions, can be browsed without mounting. SACD images are detected by the audio reader and retain track playback. UDF-only images and DMG are unsupported. Nested ISO files are extracted on selection to distinguish audio from file images, or on expansion; their directory is read only when expanded, and their extracted source is cached for the session.
 
-Open ZIP/ZIP64, TAR/PAX, TGZ/TAR.GZ, TAR.BZ2, TAR.XZ, GZ/BZ2/XZ streams, 7z, and RAR/RAR5 using the file picker, drag and drop, clipboard, or Share menu. The navigator defaults to the archive tree; select a file to preview it. The buttons above the sidebar can switch to image, audio, or video lists, starting with their first item. Text is read-only. EPUB chapter commands remain available while its table of contents is hidden. Markdown outlines are also hidden in archive foils. Nested archives expand in the same tree: only expanding a node extracts that archive and reads its directory. Loaded directories are cached for the session; collapsing a node cancels unfinished loads below it. Unopened nested archives are never scanned. Search covers only directories already loaded. History keeps the original archive reference, a fixed icon, and the sidebar mode; tree mode reopens with no selection.
+Open ZIP/ZIP64, TAR/PAX, TGZ/TAR.GZ, TAR.BZ2, TAR.XZ, GZ/BZ2/XZ streams, 7z, and RAR/RAR5 using the file picker, drag and drop, clipboard, or Share menu. The navigator defaults to the archive tree; select a file to preview it. The buttons above the sidebar can switch to image, audio, or video lists. Text is read-only. EPUB chapter commands remain available while its table of contents is hidden. Markdown outlines are also hidden in archive foils. Nested archives expand in the same tree: only expanding a node extracts that archive and reads its directory. Loaded directories are cached for the session; collapsing a node cancels unfinished loads below it. Unopened nested archives are never scanned. Search covers only directories already loaded. History keeps the original archive reference, a fixed icon, and the sidebar mode; tree mode reopens with no selection.
 
 Save As saves the selected original file, directory, or archive root. Directories include empty folders. Choose a new directory name; existing directories are never merged. Name collisions stop the save; save colliding files individually under different names. Links, special files, and executable permissions are not restored. Saving uses temporary output and commits only after completion; cancelled or failed operations leave the existing destination intact.
 

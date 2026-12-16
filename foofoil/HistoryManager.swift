@@ -298,7 +298,10 @@ public final class HistoryManager: ObservableObject {
     }
 
     /// 退出和显式历史操作前落盘最后一次选择，避免防抖任务丢失恢复位置。
-    func flushPendingListSaves() {
+    func flushPendingListSaves(finalMediaConfigs: [WindowConfig] = []) {
+        for config in finalMediaConfigs where config.mediaProgress != nil && hasPersistableContent(config) {
+            pendingListConfigs[config.id] = config
+        }
         enqueuePendingListSaves()
         listSaveQueue.sync {}
     }

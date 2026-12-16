@@ -3,7 +3,7 @@ import Foundation
 import SQLite3
 
 nonisolated final class HistoryDatabase {
-    static let schemaVersion = 31
+    static let schemaVersion = 32
 
     private let queue = DispatchQueue(label: "com.foofoil.history.database", qos: .utility)
     private var connection: OpaquePointer?
@@ -113,8 +113,8 @@ nonisolated final class HistoryDatabase {
                         document_zoom, document_scroll_file, document_scroll_fraction, text_fingerprint,
                         image_ocr_text, image_has_subject, image_subject_path, apple_music_reference, subtitle_associations, custom_title, archive_source,
                         show_code_line_numbers, read_only_presentation, history_is_pinned, terminal_configuration, terminal_scrollback, terminal_history,
-                        document_appearance, document_reading_positions
-                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                        document_appearance, media_progress, document_reading_positions
+                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                     ON CONFLICT(id) DO UPDATE SET
                         content_kind=excluded.content_kind, display_title=excluded.display_title,
                         original_filename=excluded.original_filename, image_path=excluded.image_path,
@@ -159,6 +159,7 @@ nonisolated final class HistoryDatabase {
                         terminal_scrollback=excluded.terminal_scrollback,
                         terminal_history=excluded.terminal_history,
                         document_appearance=excluded.document_appearance,
+                        media_progress=excluded.media_progress,
                         document_reading_positions=excluded.document_reading_positions
                     """, bindings: [
                         config.id.uuidString, kind.rawValue, title, config.originalImageName,
@@ -192,6 +193,7 @@ nonisolated final class HistoryDatabase {
                         config.terminalScrollback,
                         try config.terminalHistory.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) },
                         config.documentAppearance.rawValue,
+                        try config.mediaProgress.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) },
                         try config.documentReadingPositions.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) }
                     ])
 
@@ -269,6 +271,22 @@ nonisolated final class HistoryDatabase {
                   AND (custom_title IS NULL OR TRIM(custom_title) = '')
                 ORDER BY last_opened_at DESC
                 """, bindings: [])
+        }
+    }
+
+    func mediaProgress(key: String) throws -> MediaProgress? {
+        try queue.sync {
+            var progress: MediaProgress?
+            try withStatement("""
+                SELECT media_progress FROM history_items
+                WHERE media_progress IS NOT NULL AND json_extract(media_progress, '$.key') = ?
+                ORDER BY last_opened_at DESC LIMIT 1
+                """, bindings: [key]) { statement in
+                if sqlite3_step(statement) == SQLITE_ROW, let value = optionalText(statement, 0) {
+                    progress = try JSONDecoder().decode(MediaProgress.self, from: Data(value.utf8))
+                }
+            }
+            return progress
         }
     }
 
@@ -653,6 +671,12 @@ nonisolated final class HistoryDatabase {
         try addColumnIfMissing("terminal_configuration", definition: "terminal_configuration TEXT")
         try addColumnIfMissing("terminal_scrollback", definition: "terminal_scrollback TEXT")
         try addColumnIfMissing("terminal_history", definition: "terminal_history TEXT")
+        try addColumnIfMissing("media_progress", definition: "media_progress TEXT")
+        try execute("""
+            CREATE INDEX IF NOT EXISTS idx_history_media_progress
+            ON history_items(json_extract(media_progress, '$.key'), last_opened_at DESC)
+            WHERE media_progress IS NOT NULL
+            """)
         try execute("PRAGMA user_version = \(Self.schemaVersion)")
         // 新库明确不读取旧历史；初始化成功后移除旧键，避免旧路径复活。
         UserDefaults.standard.removeObject(forKey: "historyConfigs")
@@ -913,6 +937,9 @@ nonisolated final class HistoryDatabase {
                             storedDisplayTitle: text(statement, columns["display_title"]!),
                             originalFilename: optionalText(statement, columns["original_filename"]!)
                         )
+                    },
+                    mediaProgress: columns["media_progress"].flatMap { optionalText(statement, $0) }.flatMap {
+                        try? JSONDecoder().decode(MediaProgress.self, from: Data($0.utf8))
                     },
                     documentReadingPositions: columns["document_reading_positions"].flatMap { optionalText(statement, $0) }.flatMap {
                         try? JSONDecoder().decode([String: DocumentReadingPosition].self, from: Data($0.utf8))

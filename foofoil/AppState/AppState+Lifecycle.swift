@@ -19,6 +19,7 @@ extension AppState {
         public func resetContent() {
             agentLoadError = nil
             agentWebLoadFinished = false
+            pendingMediaProgress = nil
             agentMediaController = nil
             terminalSession?.onOutputSnapshotChanged = nil
             terminalSession?.stop()

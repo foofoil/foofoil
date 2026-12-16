@@ -140,6 +140,8 @@ extension AppState {
             self.activeNavigatorContributionID = nil
             self.expandedNavigatorItemIDs = []
             subtitles.restore(config.subtitleAssociations)
+            pendingMediaProgress = config.mediaProgress
+            if config.fileList?.currentID != inputConfig.fileList?.currentID { pendingMediaProgress = nil }
             restoreFileList(from: config)
             restoreExtensionSession(from: config)
             restoreCustomCover(from: config)
@@ -277,7 +279,7 @@ extension AppState {
                     createdAt: createdAt, contentKind: .archive, sourceFingerprint: sourceFingerprint,
                     customTitle: customTitle, videoBookmark: archiveSession.source.volumes.first?.bookmark,
                     navigatorPanelSide: navigatorPanelSide, navigatorPanelVisibilityMode: navigatorPanelVisibilityMode,
-                    navigatorPanelWidth: navigatorPanelWidth, archiveSource: archiveSession.source)
+                    navigatorPanelWidth: navigatorPanelWidth, mediaProgress: mediaProgress, archiveSource: archiveSession.source)
             }
             // 视频扩展也记录原文件来源，供历史存活检查及重启后授权恢复使用。
             let videoResource = isVideoDocument ? extensionSession.flatMap { ExtensionPlaybackSupport.authorizedResource(in: $0, fileList: fileList) } : nil
@@ -338,6 +340,7 @@ extension AppState {
                 navigatorPanelVisibilityMode: navigatorPanelVisibilityMode,
                 navigatorPanelWidth: navigatorPanelWidth,
                 fileList: fileList?.items.isEmpty == false ? fileList : nil,
+                mediaProgress: mediaProgress,
                 documentReadingPositions: documentReadingPositions.isEmpty ? nil : documentReadingPositions,
                 documentScrollFile: extensionDocumentScrollFile,
                 documentScrollFraction: extensionDocumentScrollFraction,
@@ -387,7 +390,14 @@ extension AppState {
             do {
                 if let envelope = try ExtensionHost.shared.stateStore.load(extensionID: extensionID, reference: reference),
                    ExtensionHost.shared.isExtensionAvailable(extensionID) {
-                    let session = try JSONDecoder().decode(ContentSession.self, from: envelope.payload)
+                    var session = try JSONDecoder().decode(ContentSession.self, from: envelope.payload)
+                    // 退出快照比定期保存的扩展状态更新，曲目和位置通过一次生命周期请求恢复。
+                    if let progress = pendingMediaProgress, session.mediaPlayback != nil {
+                        session.mediaPlayback?.position = progress.seconds
+                        if let itemID = fileList?.currentItem?.extensionItemID {
+                            session.playbackQueue?.currentItemID = itemID
+                        }
+                    }
                     guard session.extensionID == extensionID else {
                         throw ExtensionStateStoreError.namespaceMismatch
                     }

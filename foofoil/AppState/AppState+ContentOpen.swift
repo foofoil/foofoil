@@ -151,6 +151,7 @@ extension AppState {
                 self.id = UUID()
             }
             if clearsFileList {
+                if !usesQuickLook { prepareSingleMedia(url: url) }
                 extensionSession = nil
                 extensionFallbackProviderID = nil
                 extensionStateReference = nil
@@ -698,6 +699,12 @@ extension AppState {
                         self.openExternalMediaIfPlayable(url: url, holdsSecurityAccess: accessed)
                         return
                     }
+                    if outcome.session.mediaPlayback != nil { self.prepareSingleMedia(url: url) }
+                    let session = await self.restoringProgress(in: outcome.session)
+                    guard self.currentMediaRouteGeneration == routeGeneration else {
+                        ExtensionHost.shared.closeSession(session)
+                        return
+                    }
                     self.isBatchUpdating = true
                     self.id = targetID
                     self.stopVideoAccess()
@@ -710,29 +717,29 @@ extension AppState {
                     self.originalImageName = url.lastPathComponent
                     self.sourceFingerprint = Self.localSourceFingerprint(for: url)
                     self.videoBookmarkData = Self.makeSecurityScopedBookmark(for: url)
-                    self.extensionSession = outcome.session
+                    self.extensionSession = session
                     self.extensionFallbackProviderID = outcome.failures.first?.providerID
                     self.extensionStateReference = nil
                     self.installExtensionContainerListIfNeeded(
                         url: url,
-                        session: outcome.session,
+                        session: session,
                         preferredItemID: nil
                     )
-                    self.stampHostListWithExtensionQueueIDs(outcome.session)
-                    self.holdExtensionAudioFileAccess(for: outcome.session)
-                    if !self.isArchivePreview, let extensionID = outcome.session.extensionID {
-                        let payload = try JSONEncoder().encode(outcome.session)
+                    self.stampHostListWithExtensionQueueIDs(session)
+                    self.holdExtensionAudioFileAccess(for: session)
+                    if !self.isArchivePreview, let extensionID = session.extensionID {
+                        let payload = try JSONEncoder().encode(session)
                         self.extensionStateReference = try ExtensionHost.shared.stateStore.save(
                             extensionID: extensionID,
                             schemaVersion: 1,
                             payload: payload,
-                            reference: outcome.session.id.uuidString.lowercased()
+                            reference: session.id.uuidString.lowercased()
                         )
                     }
                     self.applyDefaultDocumentThemeIfNeeded()
                     self.isBatchUpdating = false
                     self.saveState()
-                    self.applyExtensionThumbnail(outcome.session)
+                    self.applyExtensionThumbnail(session)
                     // 扩展音频（DSF/DFF 等）同样检测同目录音乐列表；容器 ISO 由检测入口自行排除。
                     if urls.count == 1, ExtensionPlaybackSupport.usesHostAudioChrome(outcome.session) {
                         self.detectAudioListIfNeeded(for: url)
@@ -860,6 +867,7 @@ extension AppState {
                         ? Self.localSourceFingerprint(for: sourceURL)
                         : nil
                     self.noteUserPausedMediaPlayback()
+                    self.pendingMediaProgress = nil
                     self.extensionSession = restoredSession
                     self.extensionFallbackProviderID = outcome.failures.first?.providerID
                     self.installExtensionContainerListIfNeeded(
@@ -917,11 +925,16 @@ extension AppState {
                         ExtensionHost.shared.closeSession(outcome.session)
                         return
                     }
-                    self.extensionSession = outcome.session
-                    if !self.isArchivePreview, let extensionID = outcome.session.extensionID {
+                    let session = await self.restoringProgress(in: outcome.session)
+                    guard self.currentMediaRouteGeneration == generation, self.fileList?.currentID == itemID else {
+                        ExtensionHost.shared.closeSession(session)
+                        return
+                    }
+                    self.extensionSession = session
+                    if !self.isArchivePreview, let extensionID = session.extensionID {
                         self.extensionStateReference = try ExtensionHost.shared.stateStore.save(
                             extensionID: extensionID, schemaVersion: 1,
-                            payload: JSONEncoder().encode(outcome.session), reference: outcome.session.id.uuidString.lowercased())
+                            payload: JSONEncoder().encode(session), reference: session.id.uuidString.lowercased())
                     }
                     self.isLoading = false
                     self.syncFileListNavigator()
@@ -1004,25 +1017,30 @@ extension AppState {
                         }
                         return
                     }
+                    let session = await self.restoringProgress(in: outcome.session)
+                    guard self.currentMediaRouteGeneration == routeGeneration, self.fileList?.currentID == itemID else {
+                        ExtensionHost.shared.closeSession(session)
+                        return
+                    }
                     self.isBatchUpdating = true
                     self.originalImageName = url.lastPathComponent
                     self.sourceFingerprint = nil
-                    self.extensionSession = outcome.session
+                    self.extensionSession = session
                     self.extensionFallbackProviderID = outcome.failures.first?.providerID
                     self.installExtensionContainerListIfNeeded(
                         url: url,
-                        session: outcome.session,
+                        session: session,
                         preferredItemID: itemID
                     )
-                    self.stampHostListWithExtensionQueueIDs(outcome.session)
-                    self.holdExtensionAudioFileAccess(for: outcome.session)
-                    if !self.isArchivePreview, let extensionID = outcome.session.extensionID {
-                        let payload = try JSONEncoder().encode(outcome.session)
+                    self.stampHostListWithExtensionQueueIDs(session)
+                    self.holdExtensionAudioFileAccess(for: session)
+                    if !self.isArchivePreview, let extensionID = session.extensionID {
+                        let payload = try JSONEncoder().encode(session)
                         self.extensionStateReference = try ExtensionHost.shared.stateStore.save(
                             extensionID: extensionID,
                             schemaVersion: 1,
                             payload: payload,
-                            reference: outcome.session.id.uuidString.lowercased()
+                            reference: session.id.uuidString.lowercased()
                         )
                     }
                     self.isBatchUpdating = false

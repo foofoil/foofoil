@@ -56,9 +56,11 @@ extension AppState {
             while !file.pathComponents.starts(with: common), !common.isEmpty { common.removeLast() }
         }
         let derivedTitle = roots?.count == 1 ? roots?.first?.lastPathComponent : common.last
-        let source = ArchiveSource(volumes: volumes, displayName: title ?? derivedTitle,
+        var source = ArchiveSource(volumes: volumes, displayName: title ?? derivedTitle,
             localFiles: files.map { .init(path: $0.path, bookmark: Self.makeSecurityScopedBookmark(for: $0)) })
         resetContent()
+        pendingMediaProgress = previousProgress(key: source.progressKey)
+        source.sidebarMode = pendingMediaProgress?.mode
         restoreArchive(source)
         saveState()
     }

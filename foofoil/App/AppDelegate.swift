@@ -318,7 +318,8 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
         let activeConfigs = restorableWindowConfigs
         SettingsStore.shared.lastOpenWindowConfigs = activeConfigs
 
-        HistoryManager.shared.flushPendingListSaves()
+        // 即使启动偏好不恢复窗口，直接重开媒体也应取得退出时的进度。
+        HistoryManager.shared.flushPendingListSaves(finalMediaConfigs: activeConfigs)
         ContentCache.shared.flushBodyWrites()
         // 进程退出只会自动归还 hog，不会恢复采样率；先停 PCM 引擎，再等待扩展恢复设备。
         AppleMusicPlaybackController.stopIfActive()

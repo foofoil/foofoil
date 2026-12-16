@@ -196,6 +196,7 @@ nonisolated public struct WindowConfig: Codable, Identifiable, Sendable {
     public var navigatorPanelVisibilityMode: NavigatorPanelVisibilityMode
     public var navigatorPanelWidth: Double
     /// 内置同类型文件列表；缺省或条目少于 2 时按单文件历史展示。
+    public var mediaProgress: MediaProgress?
     public var fileList: FileListState?
     /// 扩展文档最后阅读的章节文件名（如 chapter-0003.html）与滚动比例，成对保存；
     /// 重开历史时据此恢复阅读位置。文件名跨会话稳定，目录路径随会话临时目录变化。
@@ -262,6 +263,7 @@ nonisolated public struct WindowConfig: Codable, Identifiable, Sendable {
         navigatorPanelVisibilityMode: NavigatorPanelVisibilityMode = .onHover,
         navigatorPanelWidth: Double = 260.0,
         fileList: FileListState? = nil,
+        mediaProgress: MediaProgress? = nil,
         documentReadingPositions: [String: DocumentReadingPosition]? = nil,
         documentScrollFile: String? = nil,
         documentScrollFraction: Double? = nil,
@@ -322,6 +324,7 @@ nonisolated public struct WindowConfig: Codable, Identifiable, Sendable {
         self.navigatorPanelVisibilityMode = navigatorPanelVisibilityMode
         self.navigatorPanelWidth = navigatorPanelWidth
         self.fileList = fileList?.isPresentable == true ? fileList : nil
+        self.mediaProgress = mediaProgress
         self.documentReadingPositions = documentReadingPositions
         self.documentScrollFile = documentScrollFile
         self.documentScrollFraction = documentScrollFraction
@@ -336,7 +339,7 @@ nonisolated public struct WindowConfig: Codable, Identifiable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case terminalConfiguration, terminalScrollback, terminalHistory
-        case documentReadingPositions, historyIsPinned, isCamera, id, imagePath, webURLString, actualWebURLString, originalImageName, imageSource, text, isPinned, opacity, windowFrame, showBorder, imageScale, textFontSize, isMarkdownPreview, createdAt, svgColor, backgroundColorHex, textColorHex, searchHighlightHex, documentFontName, documentLineSpacing, documentParagraphSpacing, documentAlignment, documentThemeId, documentAppearance, textPath, contentKind, sourceFingerprint, storedDisplayTitle, customTitle, thumbnailPath, imageOCRText, imageHasSubject, imageSubjectPath, webZoom, documentZoom, mediaPlaybackMode, isVideoLooping, subtitleAssociations, videoBookmark, customCoverPath, extensionID, extensionStateReference, navigatorPanelSide, navigatorPanelVisibilityMode, navigatorPanelWidth, fileList, documentScrollFile, documentScrollFraction, appleMusicReference, archiveSource, showCodeLineNumbers, readOnlyPresentation
+        case mediaProgress, documentReadingPositions, historyIsPinned, isCamera, id, imagePath, webURLString, actualWebURLString, originalImageName, imageSource, text, isPinned, opacity, windowFrame, showBorder, imageScale, textFontSize, isMarkdownPreview, createdAt, svgColor, backgroundColorHex, textColorHex, searchHighlightHex, documentFontName, documentLineSpacing, documentParagraphSpacing, documentAlignment, documentThemeId, documentAppearance, textPath, contentKind, sourceFingerprint, storedDisplayTitle, customTitle, thumbnailPath, imageOCRText, imageHasSubject, imageSubjectPath, webZoom, documentZoom, mediaPlaybackMode, isVideoLooping, subtitleAssociations, videoBookmark, customCoverPath, extensionID, extensionStateReference, navigatorPanelSide, navigatorPanelVisibilityMode, navigatorPanelWidth, fileList, documentScrollFile, documentScrollFraction, appleMusicReference, archiveSource, showCodeLineNumbers, readOnlyPresentation
     }
 
     public init(from decoder: Decoder) throws {
@@ -395,6 +398,7 @@ nonisolated public struct WindowConfig: Codable, Identifiable, Sendable {
         )
         let decodedList = try container.decodeIfPresent(FileListState.self, forKey: .fileList)
         fileList = decodedList?.isPresentable == true ? decodedList : nil
+        mediaProgress = try container.decodeIfPresent(MediaProgress.self, forKey: .mediaProgress)
         documentReadingPositions = try container.decodeIfPresent([String: DocumentReadingPosition].self, forKey: .documentReadingPositions)
         documentScrollFile = try container.decodeIfPresent(String.self, forKey: .documentScrollFile)
         documentScrollFraction = try container.decodeIfPresent(Double.self, forKey: .documentScrollFraction)

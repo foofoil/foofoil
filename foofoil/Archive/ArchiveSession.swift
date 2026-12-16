@@ -419,6 +419,13 @@ nonisolated final class ArchivePreviewLease: Sendable {
                     ArchivePreviewLease(directory: first.directory, byteCount: total, retaining: leases, removesDirectory: false)
                 }
                 let state = self.makePreview(lease: lease)
+                if var progress = self.windowState?.pendingMediaProgress, progress.mode == mode {
+                    if let url = resolvedURLs[progress.path] { progress.path = url.path }
+                    if mediaURLs.contains(where: { MediaProgress.normalizedPath($0.path) == MediaProgress.normalizedPath(progress.path) }) {
+                        state.pendingMediaProgress = progress
+                    }
+                }
+                self.windowState?.pendingMediaProgress = nil
                 if kind == .audio { state.installAudioList(urls: mediaURLs, preservesIdentity: true) }
                 else { state.installFileList(kind: kind, urls: mediaURLs, preservesIdentity: true) }
                 self.busy = false

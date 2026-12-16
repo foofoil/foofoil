@@ -150,11 +150,12 @@ extension AppState {
         }
         clearCustomCover()
         let items = unique.map { makeFileListItem(url: $0) }
-        fileList = FileListState(kind: kind, items: items, currentID: items[0].id, title: title)
+        let currentID = kind == .image ? items[0].id : initialMediaItem(items)
+        fileList = FileListState(kind: kind, items: items, currentID: currentID, title: title)
         sourceFingerprint = nil
         mediaPlaybackMode = .sequentialLoop
         isBatchUpdating = false
-        presentFileListItem(id: items[0].id, rotatesIdentity: false)
+        presentFileListItem(id: currentID, rotatesIdentity: false)
         revealNavigatorPanelAfterContentOpen()
     }
 
@@ -222,7 +223,7 @@ extension AppState {
             pendingSACD.append(url)
         }
 
-        let currentID = Self.fileListItemID(in: items, matching: preferredURL) ?? items[0].id
+        let currentID = initialMediaItem(items, preferredURL: preferredURL)
         fileList = FileListState(kind: .audio, items: items, currentID: currentID, sections: sections)
         sourceFingerprint = nil
         mediaPlaybackMode = .sequentialLoop
@@ -232,7 +233,7 @@ extension AppState {
         // 正在呈现的容器由播放会话自行安装分区；不要同文件再开临时会话展开，避免并发会话/设备争用。
         if let presented = pendingSACD.firstIndex(where: {
             $0.resolvingSymlinksInPath().standardizedFileURL.path
-                == items[0].url.resolvingSymlinksInPath().standardizedFileURL.path
+                == fileList?.currentItem?.url.resolvingSymlinksInPath().standardizedFileURL.path
         }) {
             pendingSACD.remove(at: presented)
         }
@@ -478,6 +479,7 @@ extension AppState {
             return
         }
 
+        if list.currentID != id { pendingMediaProgress = nil }
         var updatedList = list
         updatedList.currentID = id
         fileList = updatedList
@@ -1305,7 +1307,7 @@ extension AppState {
         if !preservesIdentity, hasOpenedContent {
             id = UUID()
         }
-        let currentID = Self.fileListItemID(in: items, matching: preferredURL) ?? items[0].id
+        let currentID = initialMediaItem(items, preferredURL: preferredURL)
         fileList = FileListState(
             kind: .audio,
             items: items,

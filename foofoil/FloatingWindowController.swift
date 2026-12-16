@@ -2431,8 +2431,9 @@ public class FloatingWindowController: NSWindowController, NSWindowDelegate {
         appState.persistTerminalThumbnailForHistory()
         appState.terminalSession?.stop()
         appState.persistManagedTextIfNeeded(createIfNeeded: !appState.isIncognito)
-        appState.endExtensionSessionOnWindowClose()
+        // 目录预览与媒体会话释放后无法再读取最后的播放位置。
         appState.saveState()
+        appState.endExtensionSessionOnWindowClose()
 
         // 自动从 AppDelegate 的 windowControllers 列表中移除，避免内存泄漏
         if let appDelegate = NSApplication.shared.delegate as? AppDelegate {

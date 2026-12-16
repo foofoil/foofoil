@@ -122,6 +122,7 @@ struct VideoModeView: View {
         }
         .onAppear {
             appState.agentMediaController = controller
+            appState.restoreNativeProgress(controller)
             controller.isLooping = appState.shouldLoopCurrentItem
             controller.activateRemoteCommands()
             if appState.resumesMediaPlaybackOnActivation && !controller.isPlaying {
@@ -140,6 +141,7 @@ struct VideoModeView: View {
         .onReceive(controller.$isPlaying) { appState.isMediaPlaying = $0 }
         .onChange(of: url) {
             controller.load(url: url, autoplay: appState.resumesMediaPlaybackOnActivation)
+            appState.restoreNativeProgress(controller)
         }
         .onChange(of: appState.shouldLoopCurrentItem) {
             controller.isLooping = appState.shouldLoopCurrentItem

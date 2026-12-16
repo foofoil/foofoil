@@ -46,6 +46,7 @@ public class AppState: NSObject, ObservableObject, Identifiable {
     var agentTextRevision: UInt64 = 0
     var agentLoadError: String?
     var agentWebLoadFinished = false
+    var pendingMediaProgress: MediaProgress?
     weak var agentMediaController: (any MediaTransportControlling)?
     /// 只读展示策略可恢复；控制身份始终由上面的运行期归属单独决定。
     @Published var agentReadOnly = false
