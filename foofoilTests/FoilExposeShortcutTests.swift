@@ -101,6 +101,10 @@ struct FoilExposeShortcutTests {
         defer { controller.dismiss(); foil.close() }
         NSApp.activate(ignoringOtherApps: true)
         foil.makeKeyAndOrderFront(nil)
+        for _ in 0..<100 {
+            if NSApp.isActive && NSApp.keyWindow === foil { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
         controller.show()
         for _ in 0..<50 {
             if NSApp.isActive && NSApp.keyWindow is FoilExposePanel { break }
@@ -118,6 +122,49 @@ struct FoilExposeShortcutTests {
         #expect(NSApp.keyWindow === panel)
         #expect(view.searchField.currentEditor() != nil)
         #expect(view.searchField.currentEditor() === panel.firstResponder)
+    }
+
+    @Test @MainActor func backgroundOverviewSelectionRequestsActivationForChosenFoil() async throws {
+        let overview = FoilExposeController.shared
+        let delegate = try #require(NSApp.delegate as? AppDelegate)
+        let target = FloatingWindowController(appState: AppState(isIncognito: true))
+        delegate.addWindowController(target)
+        let other = FloatingWindowController(appState: AppState(isIncognito: true))
+        delegate.addWindowController(other)
+        target.showWindow(nil)
+        other.showWindow(nil)
+        defer { overview.dismiss(); other.close(); target.close() }
+        let window = try #require(target.window)
+        // 后台显示总览时，只有非激活面板接收输入。
+        let finder = try #require(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first)
+        NSApp.yieldActivation(to: finder)
+        finder.activate()
+        for _ in 0..<100 {
+            try await Task.sleep(for: .milliseconds(10))
+            if !NSApp.isActive { break }
+        }
+        try #require(!NSApp.isActive)
+        overview.show()
+        let model = try #require(overview.model)
+        let item = try #require(model.currentItems.first { $0.controller === target })
+        for _ in 0..<100 {
+            if NSApp.keyWindow is FoilExposePanel { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(NSApp.keyWindow is FoilExposePanel)
+        try #require(!NSRunningApplication.current.isActive)
+        // 系统可能拒绝无用户输入的测试进程抢占前台，验证选择时确实发出了激活请求。
+        let activate = delegate.requestApplicationActivation
+        defer { delegate.requestApplicationActivation = activate }
+        var requestedActivation = false
+        delegate.requestApplicationActivation = {
+            requestedActivation = true
+            activate()
+        }
+        model.activateItem(item)
+        #expect(!overview.isShowing)
+        #expect(requestedActivation)
+        #expect(NSApp.orderedWindows.first { $0 is FloatingWindow } === window)
     }
 
     @Test @MainActor func controlNavigationMovesHighlightBeforeLetterSelection() throws {

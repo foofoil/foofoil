@@ -54,6 +54,9 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
     /// 活跃窗口解析入口：正常运行取系统 key window；测试可注入固定窗口，避免依赖应用激活状态。
     var activeWindowProvider: () -> NSWindow? = { NSApplication.shared.keyWindow }
 
+    /// 非激活面板可能让 AppKit 误以为应用已在前台，直接向系统请求进程激活。
+    var requestApplicationActivation: () -> Void = { NSRunningApplication.current.activate() }
+
     // 获取当前活跃（Key）窗口对应的 AppState
     var activeWindowController: FloatingWindowController? {
         guard let keyWindow = activeWindowProvider() else { return nil }
@@ -93,14 +96,15 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
     func activateWindow(_ controller: FloatingWindowController) {
         guard let window = controller.window else { return }
         if window.isMiniaturized { window.deminiaturize(nil) }
-        if NSApp.isActive {
+        // 非激活总览拿到键盘焦点时 NSApp.isActive 也会为真，需确认进程确实在前台。
+        if NSApp.isActive && NSRunningApplication.current.isActive {
             window.makeKeyAndOrderFront(nil)
         } else {
             // 先指定要接收焦点的箔片，避免应用激活时把上次的主窗口也带到前面。
             window.orderFrontRegardless()
             window.makeKey()
             window.makeMain()
-            NSApp.activate(ignoringOtherApps: true)
+            requestApplicationActivation()
         }
     }
 
