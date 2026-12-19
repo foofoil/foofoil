@@ -4,7 +4,7 @@ import FoofoilExtensionKit
 
 /// 列表重建会生成新的项目 ID。以来源区分单文件、列表和目录，再按文件与曲目定位。
 public nonisolated struct MediaProgress: Codable, Equatable, Sendable {
-    let key: String
+    var key: String
     var path: String
     let startFrame: Int64?
     let trackID: String?
@@ -42,7 +42,7 @@ extension ArchiveSource {
 extension AppState {
     func previousProgress(key: String) -> MediaProgress? {
         guard !isIncognito, !isArchivePreview else { return nil }
-        return HistoryRepository.shared.mediaProgress(key: key)
+        return HistoryManager.shared.mediaProgress(key: key)
     }
 
     func prepareSingleMedia(url: URL) {
@@ -85,9 +85,14 @@ extension AppState {
         }
         let key: String
         if let archive = archiveWindowOwner?.archiveSession {
-            key = archive.source.progressKey
+            key = archive.progressKey
         } else if let fileList {
-            key = MediaProgress.listKey(fileList.items)
+            if let cachedListProgressKey {
+                key = cachedListProgressKey
+            } else {
+                key = MediaProgress.listKey(fileList.items)
+                cachedListProgressKey = key
+            }
         } else {
             key = MediaProgress.key("file", paths: [path])
         }

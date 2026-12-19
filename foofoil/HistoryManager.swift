@@ -4,21 +4,24 @@ import Combine
 
 /// 供现有视图观察的兼容门面；历史权威数据由 `HistoryRepository` 管理。
 public final class HistoryManager: ObservableObject {
-    public static let shared = HistoryManager()
+    public static let shared = HistoryManager(settings: .shared)
 
     @Published public private(set) var historyConfigs: [WindowConfig] = []
     private var checkingFiles = false
     private let fileCheckQueue = DispatchQueue(label: "com.foofoil.history.file-check", qos: .utility)
+    private let settings: SettingsStore?
     private let repository: HistoryRepository
     private let contentCache: ContentCache
     private let cacheDirectories: () -> [URL]
     private let listSaveQueue = DispatchQueue(label: "com.foofoil.history.large-list", qos: .utility)
-    private var pendingListConfigs: [UUID: WindowConfig] = [:]
+    private var pendingListConfigs: [WindowConfig] = []
+    private var writingProgress: [(id: UUID, generation: UInt64, progress: MediaProgress)] = []
     private var listSaveWorkItem: DispatchWorkItem?
     private var historyMutationGeneration: UInt64 = 0
 
-    init(repository: HistoryRepository = .shared, contentCache: ContentCache = .shared,
+    init(repository: HistoryRepository = .shared, contentCache: ContentCache = .shared, settings: SettingsStore? = nil,
          cacheDirectories: @escaping () -> [URL] = { AppState.cacheDirectoryURLs() }) {
+        self.settings = settings
         self.repository = repository
         self.contentCache = contentCache
         self.cacheDirectories = cacheDirectories
@@ -40,7 +43,7 @@ public final class HistoryManager: ObservableObject {
         historyMutationGeneration &+= 1
         // 大列表每次切歌都编码书签、重建索引并读取历史，不能阻塞主线程。
         if (config.fileList?.items.count ?? 0) >= 256, hasPersistableContent(config) {
-            pendingListConfigs[config.id] = config
+            stageListSave(config)
             listSaveWorkItem?.cancel()
             let work = DispatchWorkItem { [weak self] in self?.enqueuePendingListSaves() }
             listSaveWorkItem = work
@@ -48,8 +51,9 @@ public final class HistoryManager: ObservableObject {
             return
         }
         // 同一历史项从大列表变为小列表时，先完成旧写入，再保存最新状态。
-        pendingListConfigs.removeValue(forKey: config.id)
+        discardListSave(id: config.id)
         listSaveQueue.sync {}
+        writingProgress.removeAll()
         guard hasPersistableContent(config), repository.upsert(config) else { return }
         refreshUI()
         ContentIndexCoordinator.shared.schedule(config: config)
@@ -107,9 +111,10 @@ public final class HistoryManager: ObservableObject {
     public func removeFromHistory(_ config: WindowConfig, preservingLegacyBody: Bool = false) {
         if preservingLegacyBody, repository.config(id: config.id)?.historyIsPinned == true { return }
         historyMutationGeneration &+= 1
-        pendingListConfigs.removeValue(forKey: config.id)
+        discardListSave(id: config.id)
         // 排空已提交写入，防止后台任务在删除之后重新创建历史项。
         listSaveQueue.sync {}
+        writingProgress.removeAll()
         ContentIndexCoordinator.shared.cancel(historyID: config.id)
         guard repository.remove(ids: [config.id]) else { return }
         forgetRestoration(ids: [config.id])
@@ -126,7 +131,7 @@ public final class HistoryManager: ObservableObject {
         historyMutationGeneration &+= 1
         let ids = Set(configs.map(\.id))
         for id in ids {
-            pendingListConfigs.removeValue(forKey: id)
+            discardListSave(id: id)
             ContentIndexCoordinator.shared.cancel(historyID: id)
         }
         let activePaths = activeCachePaths()
@@ -155,17 +160,41 @@ public final class HistoryManager: ObservableObject {
     }
 
     public func clearHistory(preserving activeConfigs: [WindowConfig]? = nil) {
+        let states = (NSApplication.shared.delegate as? AppDelegate)?.windowControllers.map(\.appState) ?? []
+        clearHistory(preserving: activeConfigs, states: states)
+    }
+
+    func clearHistory(preserving activeConfigs: [WindowConfig]? = nil, states: [AppState]) {
         historyMutationGeneration &+= 1
         flushPendingListSaves()
-        let configs = activeConfigs ?? (NSApplication.shared.delegate as? AppDelegate)?.windowControllers.filter { !$0.appState.isIncognito }.map { $0.appState.toConfig() } ?? []
-        let incognitoIDs = Set((NSApplication.shared.delegate as? AppDelegate)?.windowControllers.filter { $0.appState.isIncognito }.map { $0.appState.id } ?? [])
+        let incognitoIDs = Set(states.filter(\.isIncognito).map(\.id))
+        let regular = states.filter { !$0.isIncognito && !$0.isArchivePreview && $0.archiveSession?.hasTemporarySource != true }
+        let configs = activeConfigs ?? regular.map { $0.toConfig() }
         let active = configs.filter { !incognitoIDs.contains($0.id) && hasPersistableContent($0) }
         let activeIDs = Set(active.map(\.id))
         let pinned = repository.recent(limit: Int.max).filter(\.historyIsPinned)
         let retainedIDs = activeIDs.union(pinned.map(\.id))
         ContentIndexCoordinator.shared.cancelAll(excluding: retainedIDs)
-        repository.removeAll(excluding: activeIDs)
-        active.forEach { _ = repository.upsert($0) }
+        guard repository.removeAll(excluding: activeIDs) else { return }
+        // 清除上次退出遗留的配置，避免异常退出后恢复已关闭的箔片。
+        settings?.lastOpenWindowConfigs.removeAll { !retainedIDs.contains($0.id) }
+        settings?.windowConfigs.removeAll { !retainedIDs.contains($0.id) }
+        for var config in active {
+            if config.terminalConfiguration != nil {
+                // 显式传入的本地终端快照没有运行期会话，按记录 ID 合并。
+                guard activeConfigs != nil, config.terminalConfiguration?.ssh == nil else { continue }
+                if let saved = repository.config(id: config.id) {
+                    config.terminalHistory = TerminalHistoryRecord.merged(
+                        saved.terminalHistory ?? TerminalHistoryRecord.legacy(saved.terminalScrollback),
+                        with: config.terminalHistory ?? TerminalHistoryRecord.legacy(config.terminalScrollback))
+                }
+            }
+            repository.upsert(config)
+        }
+        // 每个会话读取上一个窗口刚合并的记录，未连接的 SSH 只保留原历史。
+        for state in regular where state.terminalConfiguration != nil && activeIDs.contains(state.id) {
+            if let snapshot = state.historySnapshot(in: repository) { repository.upsert(snapshot) }
+        }
 
         let activePaths = Set((active + pinned).flatMap(cachePaths(for:))).union(activeCachePaths())
         for directoryURL in cacheDirectories() {
@@ -203,8 +232,8 @@ public final class HistoryManager: ObservableObject {
     }
 
     private func forgetRestoration(ids: Set<UUID>) {
-        SettingsStore.shared.lastOpenWindowConfigs.removeAll { ids.contains($0.id) }
-        SettingsStore.shared.windowConfigs.removeAll { ids.contains($0.id) }
+        settings?.lastOpenWindowConfigs.removeAll { ids.contains($0.id) }
+        settings?.windowConfigs.removeAll { ids.contains($0.id) }
         for id in ids {
             for root in cacheDirectories() {
                 try? FileManager.default.removeItem(at: root.appendingPathComponent("Thumbnails/\(id).heic"))
@@ -248,6 +277,7 @@ public final class HistoryManager: ObservableObject {
                 if let state = (NSApplication.shared.delegate as? AppDelegate)?.windowControllers.first(where: { $0.appState.id == old.id })?.appState,
                    let list = result.config.fileList, list.items.count != old.fileList?.items.count {
                     let previousID = state.fileList?.currentID
+                    if previousID != list.currentID { state.pendingMediaProgress = nil }
                     state.fileList = list
                     state.syncFileListNavigator()
                     if previousID != list.currentID { state.presentFileListItem(id: list.currentID, rotatesIdentity: false) }
@@ -277,19 +307,47 @@ public final class HistoryManager: ObservableObject {
         }
     }
 
-    private func enqueuePendingListSaves() {
+    private func discardListSave(id: UUID) {
+        pendingListConfigs.removeAll { $0.id == id }
+        writingProgress.removeAll { $0.id == id }
+    }
+
+    private func stageListSave(_ config: WindowConfig) {
+        discardListSave(id: config.id)
+        pendingListConfigs.append(config)
+    }
+
+    /// 防抖期间和 SQLite 提交前都能读到最新位置，快速重开无需等待大列表落盘。
+    func mediaProgress(key: String) -> MediaProgress? {
+        if let pending = pendingListConfigs.last(where: { $0.mediaProgress?.key == key }) {
+            return pending.mediaProgress
+        }
+        if let writing = writingProgress.last(where: { $0.progress.key == key }) {
+            return writing.progress
+        }
+        return repository.mediaProgress(key: key)
+    }
+
+    func enqueuePendingListSaves() {
         listSaveWorkItem?.cancel()
         listSaveWorkItem = nil
         guard !pendingListConfigs.isEmpty else { return }
-        let configs = Array(pendingListConfigs.values)
+        let configs = pendingListConfigs
         pendingListConfigs.removeAll()
         let generation = historyMutationGeneration
+        for config in configs {
+            if let progress = config.mediaProgress {
+                writingProgress.append((config.id, generation, progress))
+            }
+        }
         let repository = repository
         listSaveQueue.async { [weak self] in
             let saved = configs.filter { repository.upsert($0) }
             let recent = repository.recent(limit: 30)
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.historyMutationGeneration == generation else { return }
+                guard let self else { return }
+                self.writingProgress.removeAll { $0.generation == generation }
+                guard self.historyMutationGeneration == generation else { return }
                 self.historyConfigs = recent
                 (NSApplication.shared.delegate as? AppDelegate)?.updateHistoryMenu(preloadedConfigs: recent)
                 for config in saved { ContentIndexCoordinator.shared.schedule(config: config) }
@@ -300,10 +358,11 @@ public final class HistoryManager: ObservableObject {
     /// 退出和显式历史操作前落盘最后一次选择，避免防抖任务丢失恢复位置。
     func flushPendingListSaves(finalMediaConfigs: [WindowConfig] = []) {
         for config in finalMediaConfigs where config.mediaProgress != nil && hasPersistableContent(config) {
-            pendingListConfigs[config.id] = config
+            stageListSave(config)
         }
         enqueuePendingListSaves()
         listSaveQueue.sync {}
+        writingProgress.removeAll()
     }
 
     private func activeCachePaths() -> Set<String> {

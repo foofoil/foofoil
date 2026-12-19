@@ -1,5 +1,6 @@
 import Foundation
 import SQLite3
+import SwiftTerm
 import Testing
 @testable import foofoil
 
@@ -73,8 +74,17 @@ struct HistoryPinningTests {
         let active = WindowConfig(id: UUID(), text: "Open")
         for config in [pin, ordinary, active] { #expect(repository.upsert(config)) }
         let cache = ContentCache(repository: repository, directories: { [root] })
-        let manager = HistoryManager(repository: repository, contentCache: cache, cacheDirectories: { [root] })
+        let suite = "clear-history-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = SettingsStore(userDefaults: defaults)
+        settings.windowConfigs = [pin, ordinary, active]
+        settings.lastOpenWindowConfigs = settings.windowConfigs
+        let manager = HistoryManager(repository: repository, contentCache: cache, settings: settings, cacheDirectories: { [root] })
         manager.clearHistory(preserving: [active])
+        let reopened = SettingsStore(userDefaults: defaults)
+        #expect(reopened.windowConfigs.map(\.id) == [pin.id, active.id])
+        #expect(reopened.lastOpenWindowConfigs.map(\.id) == [pin.id, active.id])
         #expect(Set(repository.recent().map(\.id)) == [pin.id, active.id])
         #expect(!repository.wasDeleted(pin.id))
         #expect(repository.wasDeleted(ordinary.id))
@@ -83,6 +93,42 @@ struct HistoryPinningTests {
         #expect(repository.setPinned(id: pin.id, pinned: true))
         manager.removeFromHistory(pin)
         #expect(repository.config(id: pin.id) == nil)
+    }
+
+    @Test func clearMergesLiveTerminalsAndSkipsUnconnectedSSH() async throws {
+        let (root, repository) = try makeRepository()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cache = ContentCache(repository: repository, directories: { [root] })
+        let manager = HistoryManager(repository: repository, contentCache: cache, cacheDirectories: { [root] })
+        let local = TerminalLaunchConfiguration(shellPath: "/bin/zsh")
+        let ssh = TerminalLaunchConfiguration(ssh: .init(host: "example.invalid", username: "test"))
+        let id = UUID()
+        func terminal(_ configuration: TerminalLaunchConfiguration, id: UUID) -> AppState {
+            let state = AppState()
+            state.id = id
+            state.terminalConfiguration = configuration
+            state.terminalSession = TerminalSession(configuration: configuration)
+            return state
+        }
+        let first = terminal(local, id: id)
+        let second = terminal(local, id: id)
+        let failed = terminal(ssh, id: UUID())
+        let retry = terminal(ssh, id: UUID())
+        let saved = WindowConfig(id: retry.id, contentKind: .terminal,
+            terminalConfiguration: ssh, terminalHistory: TerminalHistoryRecord.legacy("preserved"))
+        #expect(repository.upsert(saved))
+        let sessions = [first, second].compactMap(\.terminalSession)
+        for session in sessions {
+            session.start()
+            session.view.feed(text: "session \(session.id)\r\n")
+        }
+        manager.clearHistory(states: [first, second, failed, retry])
+        for session in sessions { await session.stop().value }
+        let history = try #require(repository.config(id: id)?.terminalHistory)
+        #expect(history.count == 2)
+        #expect(Set(history.map(\.id)) == Set(sessions.map(\.id)))
+        #expect(repository.config(id: failed.id) == nil)
+        #expect(repository.config(id: retry.id)?.terminalHistory == saved.terminalHistory)
     }
 
     @Test func searchPinBonusBreaksTiesButNeverBeatsStrongerTextMatch() async throws {

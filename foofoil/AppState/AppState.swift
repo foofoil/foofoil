@@ -187,7 +187,20 @@ public class AppState: NSObject, ObservableObject, Identifiable {
     }
     var builtInNavigatorActionHandler: ((NavigatorAction) -> Void)?
     /// 内置同类型文件列表；仅当 items >= 2 时投影到导航面板。
-    @Published var fileList: FileListState?
+    @Published var fileList: FileListState? {
+        didSet {
+            // 切曲通常共享同一数组。更新书签或队列 ID 时，来源未变也可复用进度键。
+            guard cachedListProgressKey != nil, oldValue?.items != fileList?.items else { return }
+            guard let old = oldValue?.items, let new = fileList?.items,
+                  old.first?.cue?.containerTrackID == new.first?.cue?.containerTrackID,
+                  old.elementsEqual(new, by: { ($0.cue?.cueSheetPath ?? $0.path) == ($1.cue?.cueSheetPath ?? $1.path) })
+            else {
+                cachedListProgressKey = nil
+                return
+            }
+        }
+    }
+    var cachedListProgressKey: String?
     var fileListRevision: UInt64 = 0
     /// 媒体总时长在后台读取；按列表项缓存以免每次刷新导航都重复打开文件。
     var navigatorMetadataTask: Task<Void, Never>?

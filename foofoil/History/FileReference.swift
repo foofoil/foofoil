@@ -143,6 +143,15 @@ extension WindowConfig {
             guard !list.items.isEmpty else { return (config, true) }
             if !list.items.contains(where: { $0.id == list.currentID }) { list.currentID = list.items[0].id }
             if !removeMissingItems, list.items.count != oldItems.count { return (config, false) }
+            // 后台检查会直接写回历史，换项时必须同时丢弃旧曲目的时间。
+            if list.currentID != fileList?.currentID {
+                config.mediaProgress = nil
+            } else if var progress = mediaProgress, let original = fileList?.currentItem,
+                      let current = list.currentItem, progress.matches(original), list.items != oldItems {
+                progress.path = current.path
+                progress.key = MediaProgress.listKey(list.items)
+                config.mediaProgress = progress
+            }
             config.fileList = list
             if let item = list.currentItem, config.imagePath != nil { config.imagePath = item.path; config.videoBookmark = item.bookmark }
             return (config, false)

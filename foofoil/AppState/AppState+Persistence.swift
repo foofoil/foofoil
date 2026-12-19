@@ -26,8 +26,6 @@ extension AppState {
                     paths: Set(delegate.windowControllers.flatMap { $0.appState.cachedContentPaths }).union(cachedContentPaths))
             }
             guard !isIncognito, !HistoryRepository.shared.wasDeleted(id) else { return }
-            // SSH 认证或远端初始化失败时不创建或覆盖历史；已存在的历史原样保留。
-            if terminalConfiguration?.ssh != nil, terminalSession?.hasConnected != true { return }
             if hasOpenedContent || appleMusicReference != nil {
                 if !fileOpenFeedback.isEmpty { fileOpenFeedback = [] }
                 closesEmptyWindowAfterFileOpenFailure = false
@@ -37,8 +35,19 @@ extension AppState {
                let source = FoilInformation.sourceURL(for: toConfig()) {
                 sourceFingerprint = Self.localSourceFingerprint(for: source)
             }
+            guard let config = historySnapshot(in: .shared) else { return }
+            let trimmedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if terminalConfiguration != nil || archiveSession != nil || appleMusicReference != nil || isCamera || imageURL != nil || webURL != nil || textURL != nil || extensionSession != nil || !trimmedText.isEmpty {
+                HistoryManager.shared.addToHistory(config)
+            }
+        }
+
+        /// 普通保存和清空历史共用同一份会话快照，避免并排窗口互相覆盖。
+        func historySnapshot(in repository: HistoryRepository) -> WindowConfig? {
+            // SSH 认证或远端初始化失败时不创建或覆盖历史；已存在的历史原样保留。
+            if terminalConfiguration?.ssh != nil, terminalSession?.hasConnected != true { return nil }
             var config = toConfig()
-            if let session = terminalSession, let latest = HistoryRepository.shared.config(id: id) {
+            if let session = terminalSession, let latest = repository.config(id: id) {
                 // 并排窗口只更新自己的会话，保留同一历史项中已保存的其他会话。
                 let saved = latest.terminalHistory ?? TerminalHistoryRecord.legacy(latest.terminalScrollback)
                 let current = config.terminalHistory?.filter { $0.id == session.id } ?? []
@@ -46,10 +55,7 @@ extension AppState {
                 let completed = completedTerminalHistory(config.terminalHistory ?? [])
                 for related in relatedTerminalSessions { related.updatePreviousHistory(completed) }
             }
-            let trimmedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if terminalConfiguration != nil || archiveSession != nil || appleMusicReference != nil || isCamera || imageURL != nil || webURL != nil || textURL != nil || extensionSession != nil || !trimmedText.isEmpty {
-                HistoryManager.shared.addToHistory(config)
-            }
+            return config
         }
 
         @discardableResult
@@ -141,7 +147,9 @@ extension AppState {
             self.expandedNavigatorItemIDs = []
             subtitles.restore(config.subtitleAssociations)
             pendingMediaProgress = config.mediaProgress
-            if config.fileList?.currentID != inputConfig.fileList?.currentID { pendingMediaProgress = nil }
+            if let item = config.fileList?.currentItem, pendingMediaProgress?.matches(item) == false {
+                pendingMediaProgress = nil
+            }
             restoreFileList(from: config)
             restoreExtensionSession(from: config)
             restoreCustomCover(from: config)

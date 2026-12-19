@@ -103,16 +103,21 @@ nonisolated public final class HistoryRepository: @unchecked Sendable {
         catch { NSLog("批量删除历史失败：%@", error.localizedDescription); return false }
     }
 
-    public func removeAll(excluding ids: Set<UUID>) {
+    @discardableResult
+    public func removeAll(excluding ids: Set<UUID>) -> Bool {
         mutationLock.lock()
         defer { mutationLock.unlock() }
         let removed = Set(recent(limit: Int.max).filter { !$0.historyIsPinned }.map(\.id)).subtracting(ids)
         do {
-            try database?.removeAll(excluding: ids)
+            guard let database else { return false }
+            try database.removeAll(excluding: ids)
             deletedIDs.formUnion(removed)
             NotificationCenter.default.post(name: Self.recordsDidChange, object: self)
+            return true
+        } catch {
+            NSLog("历史清除失败：%@", error.localizedDescription)
+            return false
         }
-        catch { NSLog("历史清除失败：%@", error.localizedDescription) }
     }
 
     @discardableResult

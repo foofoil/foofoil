@@ -26,6 +26,70 @@ struct MediaProgressTests {
         #expect(try reopened.mediaProgress(key: key) == nil)
     }
 
+    @Test func fileCheckNeverTransfersPositionToAnotherTrack() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let items = ["a.wav", "b.wav"].map {
+            FileListItem(id: $0, path: directory.appendingPathComponent($0).path, displayName: $0)
+        }
+        try Data().write(to: items[0].url)
+        var config = WindowConfig(id: UUID(), imagePath: items[1].path,
+            fileList: FileListState(kind: .audio, items: items, currentID: items[1].id),
+            mediaProgress: MediaProgress(key: MediaProgress.listKey(items), path: items[1].path,
+                startFrame: nil, trackID: nil, mode: nil, seconds: 600))
+        let repaired = config.resolvingFileReferences().config
+        #expect(repaired.fileList?.currentID == items[0].id)
+        #expect(repaired.mediaProgress == nil)
+        #expect(config.resolvingFileReferences(removeMissingItems: false).config.mediaProgress == config.mediaProgress)
+        config.fileList?.currentID = items[0].id
+        config.mediaProgress?.path = items[0].path
+        let retained = config.resolvingFileReferences().config
+        #expect(retained.mediaProgress?.seconds == 600)
+        #expect(retained.mediaProgress?.key == MediaProgress.listKey([items[0]]))
+    }
+
+    @Test func immediateReopenReadsNewestLargeListBeforeAndAfterFlush() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = HistoryRepository(databaseURL: directory.appendingPathComponent("history.sqlite"))
+        let cache = ContentCache(repository: repository, directories: { [directory] })
+        let manager = HistoryManager(repository: repository, contentCache: cache, cacheDirectories: { [directory] })
+        let items = (0..<256).map { FileListItem(id: "\($0)", path: "/\($0).wav", displayName: "\($0)") }
+        let key = MediaProgress.listKey(items)
+        var config = WindowConfig(id: UUID(), imagePath: items[0].path,
+            fileList: FileListState(kind: .audio, items: items, currentID: items[0].id),
+            mediaProgress: MediaProgress(key: key, path: items[0].path, startFrame: nil, trackID: nil, mode: nil, seconds: 5))
+        manager.addToHistory(config)
+        config.mediaProgress = MediaProgress(key: key, path: items[0].path, startFrame: nil, trackID: nil, mode: nil, seconds: 42)
+        manager.addToHistory(config)
+        #expect(repository.mediaProgress(key: key) == nil)
+        #expect(manager.mediaProgress(key: key)?.seconds == 42)
+        let peer = WindowConfig(id: UUID(), imagePath: items[0].path, fileList: config.fileList,
+            mediaProgress: MediaProgress(key: key, path: items[0].path, startFrame: nil, trackID: nil, mode: nil, seconds: 75))
+        manager.addToHistory(peer)
+        manager.enqueuePendingListSaves()
+        #expect(manager.mediaProgress(key: key)?.seconds == 75)
+        manager.flushPendingListSaves()
+        #expect(repository.mediaProgress(key: key)?.seconds == 75)
+    }
+
+    @Test func largeListReusesKeyUntilSourcesChange() {
+        let state = AppState(isIncognito: true)
+        let items = (0..<10_000).map { FileListItem(id: "\($0)", path: "/\($0).wav", displayName: "\($0)") }
+        state.fileList = FileListState(kind: .audio, items: items, currentID: items[0].id)
+        let key = state.mediaProgress?.key
+        #expect(key != nil)
+        state.fileList?.currentID = items[1].id
+        state.fileList?.items[1].bookmark = Data([1])
+        #expect(state.cachedListProgressKey == key)
+        #expect(state.mediaProgress?.path == items[1].path)
+        state.fileList?.items[1].path = "/changed.wav"
+        #expect(state.cachedListProgressKey == nil)
+        #expect(state.mediaProgress?.key != key)
+    }
+
     @Test func rebuiltListMatchesCueTrackAndRejectsMissingItem() {
         let items = [0, 750].map { frame in
             FileListItem(id: UUID().uuidString, path: "/audio.flac", displayName: "Track",

@@ -23,6 +23,8 @@ nonisolated final class ArchivePreviewLease: Sendable {
     static let navigatorID = "builtin.archive"
     let navigatorContributionID = ArchiveSession.navigatorID
     private(set) var source: ArchiveSource
+    // 会话建立后卷路径固定，侧栏切换不影响来源。
+    private(set) lazy var progressKey = source.progressKey
     let urls: [URL]
     private let accessedURLs: [URL]
     @Published private(set) var index: ArchiveIndex?
